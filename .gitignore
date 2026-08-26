@@ -23,3 +23,4 @@ sample_reports/
 
 # Personal / local-only notes (not shared on branches)
 .local/
+plans/
