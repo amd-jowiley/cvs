@@ -11,6 +11,8 @@ use ``params.driver: atom``. Multinode **pipeline parallel** (``PP=2``) uses a f
 coordinator: ``params.driver: vllm_atom`` (vLLM + ATOM ROCm kernels) or ``params.driver: sglang``.
 A legacy ``params.driver: vllm`` path remains for GPT-OSS uplift only.
 
+This page is the schema and metric reference. For a step-by-step walkthrough of a first run, see :doc:`/how-to/run-atom-benchmarks`.
+
 The suite checks:
 
 - **Container orchestration**: Docker with ROCm; cluster + variant container blocks merged
@@ -49,7 +51,7 @@ cluster nodes (``cluster_file`` ``mgmt_ip`` / ``node_dict``) and runs ``sudo doc
 is required. MTP3 variants also set ``params.bench_extra_args`` (for example ``--use-chat-template``).
 
 Pytest and HTML layout (atom)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. list-table::
    :widths: 10 35 55
@@ -63,20 +65,32 @@ Pytest and HTML layout (atom)
      - Host Docker launch; records ``container_launch``.
    * - 2
      - ``test_setup_sshd``
-     - Multinode only; single-node skips sshd probe.
+     - Multinode only; single-node skips.
    * - 3
+     - ``test_discover_topology``
+     - Resolve IB HCAs and socket netdev when ``params.nnodes > 1``; no-op on single-node.
+   * - 4
      - ``test_model_fetch``
      - Ensures model bytes under ``paths.models_dir``.
-   * - 4
+   * - 5
+     - ``test_openai_compatible_smoke`` / ``test_server_health``
+     - Short-lived server probes; skipped when not configured for the variant.
+   * - 6
      - ``test_atom_inference``
      - One parametrized cell; server start (or reuse), bench, parse ``results.json``.
-   * - 5
+   * - 7
      - ``test_cell_metrics``
      - One HTML row per **metric tier** per cell (throughput, ttft, tpot, health, record).
-   * - 6
+   * - 8
+     - ``test_accuracy_eval`` / ``test_atom_long_context_accuracy`` / ``test_atom_mtp_quality`` / ``test_atom_quant_parity``
+     - Optional accuracy and quality hooks when configured in the variant.
+   * - 9
+     - ``test_verify_dmesg``
+     - Time-bounded dmesg scan after hardware-intensive stages.
+   * - 10
      - ``test_print_results_table``
      - Session results grid from ``inf_res_dict``.
-   * - 7
+   * - 11
      - ``test_teardown``
      - Explicit teardown; sets ``lifecycle.torn_down``.
 
