@@ -32,7 +32,7 @@ The following list provides a link to code snippets and the parameters for each 
 - :doc:`Megatron </reference/configuration-files/megatron>`
 - :doc:`MORI (RDMA Performance) </reference/configuration-files/mori>`
 - :doc:`Aorta (Distributed Training) </reference/configuration-files/aorta>`
-- :doc:`ATOM (vLLM Benchmarking) </reference/configuration-files/atom>`
+- :doc:`ATOM inference </reference/configuration-files/atom>`
 - :doc:`vLLM Inference </reference/configuration-files/vllm>`
 - :doc:`SGLang Disaggregated Prefill-Decode </reference/configuration-files/sglang>`
 - :doc:`Flux.1 Text-to-Image </reference/configuration-files/flux1_t2i>`

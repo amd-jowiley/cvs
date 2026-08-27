@@ -373,19 +373,25 @@ Inference
 
 CVS provides comprehensive inference testing configurations for various LLM serving frameworks and models.
 
-**ATOM (vLLM Benchmarking)**
+**ATOM inference**
 
-1. Copy the ATOM configuration files (main ``*.json`` and optional sibling ``*_threshold.json``):
+1. Copy the ATOM configuration files into a per-variant subdirectory (main ``*.json`` and sibling ``*_threshold.json``). See :doc:`/how-to/run-atom-benchmarks` for a full walkthrough.
 
-.. code:: bash
+   .. code:: bash
 
-     cvs copy-config inference/atom/mi300x_atom_gpt-oss-120b_mxfp4_single.json --output ~/my_atom_config.json
-     cvs copy-config inference/atom/mi300x_atom_gpt-oss-120b_mxfp4_single_threshold.json --output ~/my_atom_threshold.json
+     mkdir -p ~/input/config_file/inference/atom/single
+     cvs copy-config inference/atom/mi300x_atom_deepseek-r1_fp8_single.json \
+       --output ~/input/config_file/inference/atom/single/mi300x_atom_deepseek-r1_fp8_single.json
+     cvs copy-config inference/atom/mi300x_atom_deepseek-r1_fp8_single_threshold.json \
+       --output ~/input/config_file/inference/atom/single/mi300x_atom_deepseek-r1_fp8_single_threshold.json
+     cvs copy-config atom_cluster.json --output ~/input/cluster_file/atom_cluster.json
 
 2. Edit the files and modify these parameters:
 
-   - ``container_image``: Docker image with vLLM
-   - ``nnodes``: Number of nodes in the cluster
+   - ``container.image``: Docker image with ATOM (or vLLM-ATOM / SGLang for multinode PP stems)
+   - ``paths.models_dir``: Model weights directory on GPU nodes
+   - ``params.nnodes``: Number of nodes (must match host count in the cluster file)
+   - ``roles.server.atom_args``: ATOM server CLI tokens when ``params.driver`` is ``atom``
 
 **vLLM Inference**
 
