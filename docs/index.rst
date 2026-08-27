@@ -25,6 +25,7 @@ The component public repository is located at `https://github.com/ROCm/cvs <http
   .. grid-item-card:: How to
 
     * :doc:`Run tests <how-to/run-cvs-tests>`
+    * :doc:`Run ATOM inference benchmarks <how-to/run-atom-benchmarks>`
     * :doc:`Run ad-hoc cluster-wide commands <how-to/execute-cluster-commands>`
     * :doc:`Copy files and directories to cluster nodes <how-to/copy-to-cluster>`
     * :doc:`Monitor the health of GPU clusters <how-to/run-cluster>`

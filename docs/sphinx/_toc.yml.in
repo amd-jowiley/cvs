@@ -21,6 +21,8 @@ subtrees:
     title: Run tests with the container backend
   - file: how-to/run-vllm-benchmarks
     title: Run vLLM inference benchmarks
+  - file: how-to/run-atom-benchmarks
+    title: Run ATOM inference benchmarks
   - file: how-to/run-cluster
     title: Monitor the health of GPU clusters
 
