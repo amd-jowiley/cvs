@@ -1,3 +1,4 @@
+import os
 import unittest
 from unittest.mock import patch, MagicMock
 
@@ -1328,6 +1329,18 @@ class TestParallelHandleFileTransfer(unittest.TestCase):
             "/remote/file.json", f"{TMP}/local.json", recurse=False, suffix_separator="_"
         )
         self.mock_client.pool.join.assert_called_once()
+
+    def test_download_file_resolves_relative_local_path(self):
+        # A relative local path is resolved against the current directory before the transfer
+        self.mock_client.copy_remote_file.return_value = [self._ok_greenlet(), self._ok_greenlet()]
+
+        result = self.handle.download_file("/remote/file.json", "results/local.json")
+
+        expected = os.path.abspath("results/local.json")
+        self.assertEqual(result, {"host1": f"{expected}_host1", "host2": f"{expected}_host2"})
+        self.mock_client.copy_remote_file.assert_called_once_with(
+            "/remote/file.json", expected, recurse=False, suffix_separator="_"
+        )
 
     def test_download_file_custom_suffix_separator(self):
         # Honors a non-default suffix_separator both in the API call and the returned paths

@@ -7,6 +7,7 @@ All code contained here is Property of Advanced Micro Devices, Inc.
 
 from __future__ import print_function
 
+import os
 import warnings
 from gevent import Timeout as GTimeout
 from pssh.clients import ParallelSSHClient
@@ -556,7 +557,8 @@ class ParallelHandle:
 
         Parameters:
           remote_file: Absolute path on each remote host.
-          local_file: Local path prefix on the runner node (host name will be appended).
+          local_file: Local path prefix on the runner node (host name will be appended). A relative path is
+              resolved against the current directory; returned paths are absolute.
           recurse: If True, recursively download a directory tree.
           suffix_separator: Separator placed between local_file and host. Default '_'.
           hosts: Optional iterable of reachable hosts to fetch from. ``None``
@@ -572,6 +574,9 @@ class ParallelHandle:
         if not target_hosts:
             return {}
 
+        # parallel-ssh builds the local directory from the path's components and
+        # anchors a relative path at the filesystem root, where mkdir is denied.
+        local_file = os.path.abspath(local_file)
         self.log.info('SFTP download %s -> %s from %s', remote_file, local_file, target_hosts)
         subset_transport = None
         try:
