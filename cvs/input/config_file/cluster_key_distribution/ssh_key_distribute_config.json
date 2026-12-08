@@ -25,7 +25,11 @@
         "verify_mode": "ring",
         "verify_timeout": 20,
 
-        "_comment_config_block": "How ~/.ssh/config is managed. 'managed_block' inserts/replaces a marked CVS block, preserving other content (recommended). 'overwrite' replaces the whole file.",
-        "ssh_config_write_mode": "managed_block"
+        "_comment_config_block": "How ~/.ssh/config is managed. 'managed_block' inserts/replaces a marked CVS block, preserving other content (recommended). 'overwrite' replaces the whole file. Either mode first copies an existing file to ~/.ssh/config.cvs.bak (once; a rerun keeps the original backup).",
+        "ssh_config_write_mode": "managed_block",
+
+        "_comment_host_keys": "SSH host-key verification for the generated Host block. 'accept-new' (default) records each peer's key on first contact and refuses a changed key afterwards; 'yes' requires keys to be present already; 'no' disables verification and lets any host on the network impersonate a peer -- opt in only on an isolated fabric. known_hosts_file: empty keeps the default ~/.ssh/known_hosts; set a path to keep cluster keys in a separate file.",
+        "strict_host_key_checking": "accept-new",
+        "known_hosts_file": ""
     }
 }

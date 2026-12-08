@@ -9,6 +9,7 @@ All code contained here is Property of Advanced Micro Devices, Inc.
 import base64
 import ipaddress
 import os
+import re
 import shlex
 
 from cvs.lib import globals
@@ -17,6 +18,11 @@ log = globals.log
 
 DEFAULT_KEY_NAME = "cluster_id"
 DEFAULT_REMOTE_SSH_DIR = "~/.ssh"
+# OpenSSH accepts these for StrictHostKeyChecking; "no" also silences the
+# MITM warning, so it is an explicit opt-in and never the default.
+HOST_KEY_POLICIES = ("yes", "accept-new", "no")
+DEFAULT_HOST_KEY_POLICY = "accept-new"
+_SAFE_PATH_RE = re.compile(r"[A-Za-z0-9._~/@%+:=-]+")
 SSH_CONFIG_BEGIN = "# BEGIN CVS cluster_key_distribution (managed)"
 SSH_CONFIG_END = "# END CVS cluster_key_distribution (managed)"
 
@@ -47,6 +53,28 @@ def validate_key_distribution_config(config_dict):
     norm.setdefault("verify_timeout", 20)
     norm.setdefault("ssh_config_write_mode", "managed_block")
     norm.setdefault("controlling_station_pubkey_path", "")
+    norm.setdefault("strict_host_key_checking", DEFAULT_HOST_KEY_POLICY)
+    norm.setdefault("known_hosts_file", "")
+
+    known_hosts = str(norm["known_hosts_file"])
+    if known_hosts and not _SAFE_PATH_RE.fullmatch(known_hosts):
+        # the value is written verbatim into ~/.ssh/config; a newline would start a new directive
+        raise ValueError(
+            "ssh_key_distribution.known_hosts_file must be a plain path (no whitespace, quotes or control characters)"
+        )
+    norm["known_hosts_file"] = known_hosts
+
+    policy = str(norm["strict_host_key_checking"]).lower()
+    if policy not in HOST_KEY_POLICIES:
+        raise ValueError(
+            f"ssh_key_distribution.strict_host_key_checking must be one of {HOST_KEY_POLICIES}, got {policy!r}"
+        )
+    norm["strict_host_key_checking"] = policy
+    if policy == "no":
+        log.warning(
+            "ssh_key_distribution.strict_host_key_checking='no' disables SSH host-key verification "
+            "for the generated Host block; peers can be impersonated on the network"
+        )
 
     key_name = norm["key_name"]
     if key_name in _KNOWN_DEFAULT_KEY_NAMES:
@@ -144,18 +172,28 @@ def derive_ssh_host_pattern(hostnames, override=""):
     return " ".join(hostnames)
 
 
-def render_ssh_config_block(host_pattern, username, identity_file):
-    """Return the ~/.ssh/config text block with BEGIN/END markers."""
+def render_ssh_config_block(
+    host_pattern, username, identity_file, strict_host_key_checking=DEFAULT_HOST_KEY_POLICY, known_hosts_file=""
+):
+    """Return the ~/.ssh/config text block with BEGIN/END markers.
+
+    Host keys stay verified: ``accept-new`` records a peer's key on first contact and
+    refuses a changed one afterwards. An empty ``known_hosts_file`` keeps OpenSSH's
+    default known_hosts, so nothing already trusted is discarded.
+    """
     lines = [
         SSH_CONFIG_BEGIN,
         f"Host {host_pattern}",
         f"    User {username}",
         f"    IdentityFile {identity_file}",
-        "    StrictHostKeyChecking no",
-        "    UserKnownHostsFile /dev/null",
-        "    LogLevel ERROR",
-        SSH_CONFIG_END,
+        f"    StrictHostKeyChecking {strict_host_key_checking}",
     ]
+    if known_hosts_file:
+        lines.append(f"    UserKnownHostsFile {known_hosts_file}")
+    if strict_host_key_checking == "no":
+        # The operator opted out of verification; quiet the warning ssh prints on every hop.
+        lines.append("    LogLevel ERROR")
+    lines.append(SSH_CONFIG_END)
     return "\n".join(lines) + "\n"
 
 
@@ -203,16 +241,18 @@ def build_write_ssh_config_cmd(remote_ssh_dir, block_text, mode):
         d = shlex.quote(remote_ssh_dir)
     cfg = f"{d}/config"
     b64 = base64.b64encode(block_text.encode()).decode()
+    # Keep the operator's previous config recoverable before either mode touches it.
+    backup = f"if [ -f {cfg} ] && [ ! -e {cfg}.cvs.bak ]; then cp -p {cfg} {cfg}.cvs.bak; fi"
 
     if mode == "overwrite":
-        return f"echo {shlex.quote(b64)} | base64 -d > {cfg} && chmod 600 {cfg}"
+        return f"{backup} && echo {shlex.quote(b64)} | base64 -d > {cfg} && chmod 600 {cfg}"
 
     # managed_block: delete old CVS block (if any) then append fresh one.
     # Use \|...| alternate sed delimiter so the marker strings (which contain
     # spaces and #) never collide with the surrounding single-quote context.
     sed_del = f"sed -i '\\|{SSH_CONFIG_BEGIN}|,\\|{SSH_CONFIG_END}|d' {cfg} 2>/dev/null || true"
     append = f"echo {shlex.quote(b64)} | base64 -d >> {cfg} && chmod 600 {cfg}"
-    return f"touch {cfg} && {sed_del} && {append}"
+    return f"{backup} && touch {cfg} && {sed_del} && {append}"
 
 
 def upload_cluster_keys(orch, norm_config):
@@ -323,7 +363,13 @@ def install_ssh_config(orch, cluster_dict, norm_config):
 
     hostnames = collect_cluster_hostnames(cluster_dict)
     pattern = derive_ssh_host_pattern(hostnames, override=override)
-    block = render_ssh_config_block(pattern, username, identity_file)
+    block = render_ssh_config_block(
+        pattern,
+        username,
+        identity_file,
+        strict_host_key_checking=norm_config.get("strict_host_key_checking", DEFAULT_HOST_KEY_POLICY),
+        known_hosts_file=norm_config.get("known_hosts_file", ""),
+    )
 
     cmd = build_write_ssh_config_cmd(remote_ssh_dir, block, mode)
     exec_target = orch.exec_on_head if nfs_shared else orch.exec

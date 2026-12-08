@@ -50,7 +50,7 @@ The ``ssh_keys_distribution`` suite uploads one keypair to every node, adds it t
 
 .. warning::
 
-  The ``Host`` block sets ``StrictHostKeyChecking no`` and ``UserKnownHostsFile /dev/null``, so SSH skips host-key checks for every host it matches. It stays in ``~/.ssh/config`` after the suite ends.
+  By default the ``Host`` block sets ``StrictHostKeyChecking accept-new``: each peer's key is recorded on first contact and a changed key is refused afterwards (``strict_host_key_checking`` and ``known_hosts_file`` in the suite config). Setting ``strict_host_key_checking`` to ``no`` is an explicit, warned opt-in that makes SSH skip host-key checks for every host the block matches. The block stays in ``~/.ssh/config`` after the suite ends; an existing file is copied to ``~/.ssh/config.cvs.bak`` first.
 
   - On a shared home, the file is the same on every node that mounts it, so the change applies to everyone who logs in as that user on any of those nodes.
   - The ``Host`` pattern is derived from the node names and ``vpc_ip`` values in ``cluster.json``. It is often a wildcard, such as ``10.1.*`` or ``gpu-*``, that can match hosts outside the cluster. Set ``ssh_config_host_pattern`` to list only your nodes.
