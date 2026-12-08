@@ -347,7 +347,7 @@ class TestHfTokenFile(unittest.TestCase):
 
     @patch('cvs.lib.training.torchtitan.torchtitan_lib.detect_rocm_path')
     @patch('cvs.lib.training.torchtitan.torchtitan_lib.log')
-    def test_start_logs_redacted_command_and_launches_the_original(self, mock_log, mock_detect):
+    def test_start_launches_the_original_command_and_logs_no_secret(self, mock_log, mock_detect):
         mock_detect.return_value = '/opt/rocm'
         orch = MagicMock()
         orch.hosts = ['n0']
@@ -390,13 +390,6 @@ class TestHfTokenFile(unittest.TestCase):
         logged = ' '.join(
             str(arg) for call in mock_log.info.call_args_list + mock_log.warning.call_args_list for arg in call.args
         )
-        preview = next(
-            str(arg) for call in mock_log.info.call_args_list for arg in call.args if 'echo token' in str(arg)
-        )
-        self.assertIn(FAKE_CRED_FILE, preview)
-        self.assertIn('HF_TOKEN=<redacted>', preview)
-        self.assertNotIn('tr -d', preview)
-        self.assertNotIn(command_secret, preview)
         launch_call = next(call for call in orch.exec.call_args_list if str(call.args[0]).startswith('bash -c'))
         self.assertIn(command_secret, launch_call.args[0])
         self.assertIn('tr -d', launch_call.args[0])
