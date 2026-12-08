@@ -564,7 +564,7 @@ class TorchTitanTrainingJob:
 
                 script_cmd = (
                     f"cat > {self.scripts_dir}/distributed_wrapper_script_{i}.sh << 'WRAPPER_EOF'\n"
-                    f"#!/bin/bash\n{full_cmd}\nWRAPPER_EOF\n; "
+                    f"#!/bin/bash\n{full_cmd}\nWRAPPER_EOF\n"
                     f'chmod 600 {self.scripts_dir}/distributed_wrapper_script_{i}.sh'
                 )
                 self.job_cmd_list.append(script_cmd)

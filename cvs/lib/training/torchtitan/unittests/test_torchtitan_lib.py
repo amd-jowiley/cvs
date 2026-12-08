@@ -92,6 +92,28 @@ class TestTorchTitanTrainingJobLogPaths(unittest.TestCase):
         self.assertIn(write_path, log_files, 'scan_for_training_errors path does not match write path')
 
     @patch('cvs.lib.training.torchtitan.torchtitan_lib.detect_rocm_path')
+    def test_distributed_wrapper_write_is_valid_shell(self, mock_detect_rocm):
+        """The heredoc that writes each node's wrapper is followed by the chmod on its own line, not by ';'."""
+        mock_detect_rocm.return_value = '/opt/rocm'
+        job = TorchTitanTrainingJob(
+            orch=self.mock_orch,
+            variant_config=self.mock_variant_config,
+            run_label='llama3_1_8b-mi355-bs48-mbs6-bf16',
+            distributed_training=True,
+        )
+        job.build_training_job_cmd()
+        self.assertEqual(len(job.job_cmd_list), job.nnodes)
+        for i, cmd in enumerate(job.job_cmd_list):
+            lines = cmd.split('\n')
+            self.assertFalse(
+                any(line.startswith(';') for line in lines), f'node {i}: a line starts with a bare separator'
+            )
+            end = lines.index('WRAPPER_EOF')
+            self.assertEqual(lines[end + 1], f'chmod 600 /test/scripts/distributed_wrapper_script_{i}.sh')
+            self.assertEqual(lines[0], f"cat > /test/scripts/distributed_wrapper_script_{i}.sh << 'WRAPPER_EOF'")
+            self.assertEqual(lines[1], '#!/bin/bash')
+
+    @patch('cvs.lib.training.torchtitan.torchtitan_lib.detect_rocm_path')
     def test_log_path_consistency_distributed(self, mock_detect_rocm):
         """Test that write and read paths match for distributed training."""
         mock_detect_rocm.return_value = '/opt/rocm'
