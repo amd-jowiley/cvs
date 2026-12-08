@@ -223,6 +223,25 @@ class TestATOMAtomOrchParse(unittest.TestCase):
         self.assertIn("server failed to start", rendered)
         self.assertIn("CUSTOM_FLAG", rendered)
 
+    def test_build_server_cmd_tolerates_missing_token_for_local_model(self):
+        orch = FakeOrch()
+        variant = _fake_variant(driver="vllm")
+        variant.model = SimpleNamespace(id="/models/DeepSeek-V4-Pro-0813", precision="")
+        job = AtomJob(
+            orch=orch,
+            variant=variant,
+            hf_token="",
+            isl="1024",
+            osl="1024",
+            concurrency=128,
+            num_prompts=100,
+        )
+        job.build_server_cmd()
+        rendered = "\n".join(cmd for cmd, _hosts in orch.commands)
+        self.assertIn("/run/secrets/hf_token", rendered)
+        self.assertNotIn("return 1", rendered)
+        self.assertNotIn("server failed to start", rendered)
+
     def test_flatten_serve_args_omits_false_flags(self):
         argv = AtomJob._flatten_serve_args({"enforce-eager": False, "trust-remote-code": True})
         self.assertNotIn("--enforce-eager", argv)

@@ -17,6 +17,7 @@ from cvs.lib.inference.utils.inference_suite_lifecycle import (
 )
 from cvs.lib.inference.atom.atom_config_loader import (
     atom_container_block,
+    hf_token_file_to_check,
     load_variant,
     resolved_atom_image_pin,
 )
@@ -140,7 +141,12 @@ def orch(cluster_dict, variant_config, lifecycle):
     cfg = OrchestratorConfig.from_configs(cluster_dict, testsuite_config)
     o = OrchestratorFactory.create_orchestrator(log, cfg)
     try:
-        _require_hf_token_on_nodes(o, variant_config.paths.hf_token_file)
+        try:
+            token_file = hf_token_file_to_check(variant_config)
+        except ValueError as exc:
+            pytest.fail(str(exc))
+        if token_file:
+            _require_hf_token_on_nodes(o, token_file)
         yield o
         if not lifecycle.torn_down:
             log.info("orch fixture leak-guard: tearing down ATOM containers")
@@ -150,12 +156,11 @@ def orch(cluster_dict, variant_config, lifecycle):
 
 
 @pytest.fixture(scope="module")
-def hf_token(variant_config):
-    path = variant_config.paths.hf_token_file
-    if not os.path.isfile(path) or os.path.getsize(path) == 0:
-        pytest.skip(f"hf_token file missing: {path}")
-    # The container reads the bind mount. Returning the file contents would put
+def hf_token(orch):
+    # The orch fixture has verified the file on every GPU node; the machine running CVS need
+    # not hold it. The container reads the bind mount. Returning the file contents would put
     # the secret in pytest failure reports.
+    del orch
     return ""
 
 

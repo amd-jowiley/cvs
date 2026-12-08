@@ -11,6 +11,7 @@ import json
 import re
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 from cvs.lib.inference.atom.atom_config_loader import (
     CONTAINER_HF_TOKEN_PATH,
@@ -21,8 +22,10 @@ from cvs.lib.inference.atom.atom_config_loader import (
     expand_sweep_parametrize,
     gpu_arch_from_config_path,
     _prune_orphan_sweep_thresholds,
+    hf_token_file_to_check,
     load_variant,
     merge_mxfp4_triton_env,
+    model_requires_hf_token,
     orchestrator_container_from_variant,
     placeholder_gated_threshold_cell,
     resolve_atom_profile,
@@ -281,6 +284,26 @@ class TestATOMAtomConfigLoader(unittest.TestCase):
             accuracy=accuracy or {},
             thresholds=thresholds,
         )
+
+    def _token_volumes(self, model_id, token_file):
+        variant = self._token_mount_variant({"name": "c", "image": "img", "runtime": {"name": "docker", "args": {}}})
+        variant.model.id = model_id
+        variant.paths.hf_token_file = token_file
+        block = atom_container_block({}, variant)
+        return block["runtime"]["args"].get("volumes") or []
+
+    def test_hub_model_mounts_the_token_file(self):
+        self.assertIn(f"/home/x/.hf:{CONTAINER_HF_TOKEN_PATH}:ro", self._token_volumes("org/model", "/home/x/.hf"))
+
+    def test_local_model_mounts_the_token_file_when_one_is_set(self):
+        # No filesystem probe: the file lives on the GPU nodes, not where CVS runs.
+        self.assertIn(f"/home/x/.hf:{CONTAINER_HF_TOKEN_PATH}:ro", self._token_volumes("/models/m", "/home/x/.hf"))
+
+    def test_local_model_without_a_token_file_mounts_nothing(self):
+        for token_file in ("", "  "):
+            with self.subTest(token_file=repr(token_file)):
+                volumes = self._token_volumes("/models/m", token_file)
+                self.assertFalse([v for v in volumes if CONTAINER_HF_TOKEN_PATH in v])
 
     def test_lm_eval_accessors(self):
         container = {"name": "c", "image": "img", "runtime": {"name": "docker", "args": {}}}
@@ -830,6 +853,38 @@ class TestATOMAtomConfigLoader(unittest.TestCase):
                             f"{label}: missing threshold cell {cell!r}",
                         )
         self.assertGreater(loaded, 0)
+
+
+class TestModelRequiresHfToken(unittest.TestCase):
+    def test_local_checkpoint_path_needs_no_token(self):
+        self.assertFalse(model_requires_hf_token("/models/DeepSeek-V4-Pro-0813"))
+        self.assertFalse(model_requires_hf_token("./checkpoints/m"))
+
+    def test_hub_id_needs_a_token(self):
+        self.assertTrue(model_requires_hf_token("deepseek-ai/DeepSeek-V4-Pro"))
+
+    def test_empty_model_needs_no_token(self):
+        self.assertFalse(model_requires_hf_token(""))
+        self.assertFalse(model_requires_hf_token(None))
+
+
+class TestHfTokenFileToCheck(unittest.TestCase):
+    def _variant(self, model_id, token_file):
+        return SimpleNamespace(model=SimpleNamespace(id=model_id), paths=SimpleNamespace(hf_token_file=token_file))
+
+    def test_a_configured_file_is_checked_on_the_nodes_even_for_a_local_model(self):
+        # Shipped configs set the path; a copy that only changes model.id must not leave docker
+        # to create the missing file as a root-owned directory on every node.
+        self.assertEqual(hf_token_file_to_check(self._variant("/models/m", "/home/x/.hf")), "/home/x/.hf")
+        self.assertEqual(hf_token_file_to_check(self._variant("org/model", " /home/x/.hf ")), "/home/x/.hf")
+
+    def test_a_local_model_without_a_file_checks_nothing(self):
+        self.assertEqual(hf_token_file_to_check(self._variant("/models/m", "")), "")
+        self.assertEqual(hf_token_file_to_check(self._variant("./ckpt", None)), "")
+
+    def test_a_hub_id_without_a_file_is_a_config_error(self):
+        with self.assertRaisesRegex(ValueError, "paths.hf_token_file must be set.*'org/model'"):
+            hf_token_file_to_check(self._variant("org/model", "  "))
 
 
 if __name__ == "__main__":

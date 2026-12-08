@@ -519,6 +519,34 @@ def placeholder_gated_threshold_cell(
 
 
 CONTAINER_HF_TOKEN_PATH = "/run/secrets/hf_token"
+
+
+def model_requires_hf_token(model_id):
+    """True unless model.id is a local checkpoint path (starting with / or .).
+
+    A local checkpoint directory is served as it is; demanding a token file
+    for it blocks sites that have no hub account at all. A hub id keeps the
+    requirement even with model.remote 0, since a gated model still needs the
+    token to resolve. The rule matches SGLang's model_requires_hf_download.
+    """
+    text = str(model_id or "").strip()
+    return bool(text) and not text.startswith(("/", "."))
+
+
+def hf_token_file_to_check(variant):
+    """The token path every GPU node must hold before the run, or "" when none is needed.
+
+    A set path is bind-mounted whatever the model, so it must exist on every
+    node or docker creates it there as a root-owned directory. A hub id cannot
+    run without a token, so an empty path is a config error, named here rather
+    than as a failed ``test -f ''`` over SSH.
+    """
+    token_file = str(variant.paths.hf_token_file or "").strip()
+    if not token_file and model_requires_hf_token(variant.model.id):
+        raise ValueError(f"paths.hf_token_file must be set: model.id {variant.model.id!r} is a Hugging Face hub id")
+    return token_file
+
+
 SECRET_ENV_KEYS = frozenset({"HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "HUGGINGFACE_HUB_TOKEN"})
 
 
@@ -610,4 +638,11 @@ def atom_container_block(cluster_container, variant):
     for block in blocks:
         if isinstance(block, dict) and isinstance(block.get("env"), dict):
             block["env"] = _without_secret_env(block["env"])
-    return bind_hf_token_volume(merged, variant.paths.hf_token_file)
+    token_file = str(variant.paths.hf_token_file or "").strip()
+    if not token_file and not model_requires_hf_token(variant.model.id):
+        # The machine running CVS need not see the nodes' filesystems, so the setting is the rule:
+        # an empty path means no mount; a set path is mounted and must exist on every node, or
+        # docker creates the bind source there as a root-owned directory.
+        log.info("ATOM: no token file configured for local model %s; HF_TOKEN stays unset", variant.model.id)
+        return merged
+    return bind_hf_token_volume(merged, token_file)

@@ -35,6 +35,7 @@ from cvs.lib.inference.atom.atom_config_loader import (
     CONTAINER_HF_TOKEN_PATH,
     SECRET_ENV_KEYS,
     merge_mxfp4_triton_env,
+    model_requires_hf_token,
 )
 from cvs.lib.inference.atom.hf_token_redaction import install_hf_token_log_redaction, redact_hf_token_text
 from cvs.lib.inference.atom.atom_parsing import sglang_bench_jsonl_to_raw, to_client_metrics
@@ -422,12 +423,17 @@ class AtomJob:
         # no_launch and older persistent containers can pass the host file check without
         # this mount. Skipping the export would start the server with HF_TOKEN unset.
         token_path = shlex.quote(CONTAINER_HF_TOKEN_PATH)
+        needs_token = model_requires_hf_token(self.variant.model.id)
+        missing_token = (
+            f'echo "HF token file missing or empty in container: {token_path}; server failed to start" >&2; return 1'
+            if needs_token
+            else "true"
+        )
         env_lines = [
             (
                 f"if [ -f {token_path} ] && [ -s {token_path} ]; then "
                 f"export HF_TOKEN=\"$(tr -d '[:space:]' < {token_path})\"; "
-                f"else echo \"HF token file missing or empty in container: {token_path}; server failed to start\" >&2; "
-                "return 1; fi"
+                f"else {missing_token}; fi"
             ),
             f"export HF_HUB_CACHE={shlex.quote(self.models_dir)}",
         ]

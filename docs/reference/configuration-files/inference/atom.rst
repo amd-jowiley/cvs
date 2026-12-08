@@ -257,7 +257,7 @@ Fields:
      - Taken from the ``{gpu}_atom_`` filename prefix when omitted.
    * - ``paths``
      - yes
-     - ``shared_fs``, ``models_dir``, ``log_dir``, ``hf_token_file``.
+     - ``shared_fs``, ``models_dir``, ``log_dir``, ``hf_token_file``. ``hf_token_file`` may be empty when ``model.id`` is a local checkpoint path (starting with ``/`` or ``.``); a set path is mounted and must exist on every GPU node.
    * - ``model``
      - yes
      - ``id`` and ``remote`` (``0``).
