@@ -323,6 +323,62 @@ class TestXditConfigLoader(unittest.TestCase):
         container = orchestrator_container_from_variant(variant)
         self.assertIn("/data/models/FLUX.1-dev:/model", container["runtime"]["args"]["volumes"])
 
+    def test_wan_xfuser_config_without_a_launcher_mount_gets_the_packaged_script(self):
+        """The orchestrator container must carry the launcher before launch; a listed mount wins."""
+        own = "/my/wan_i2v_example.py:/benchmark/wan_i2v_example.py"
+        for extra in ([], [own]):
+            with self.subTest(listed=extra):
+                path = self._write_config(
+                    {
+                        "gpu_name": "mi355",
+                        "paths": {
+                            "shared_fs": "/shared",
+                            "models_dir": "/shared/models",
+                            "log_dir": "/shared/results",
+                            "hf_token_file": FAKE_CRED_FILE,
+                        },
+                        "container": {
+                            "lifetime": "per_run",
+                            "name": "wan-benchmark_single",
+                            "image": "xdit:test",
+                            "runtime": {
+                                "name": "docker",
+                                "args": {
+                                    "volumes": ["/shared/models:/hf_home", "/shared/results:/outputs"] + extra,
+                                    "devices": ["/dev/kfd"],
+                                },
+                            },
+                        },
+                        "server_params": {
+                            "backend": "xdit",
+                            "nnodes": "1",
+                            "model": "Wan-AI/Wan2.2-I2V-A14B-Diffusers",
+                        },
+                        "benchmark_params": {
+                            "model_format": "diffusers",
+                            "wan_diffusers_launcher": "xfuser_example",
+                            "prompt": "A small cat",
+                            "size": "720*1280",
+                            "torchrun_nproc": 8,
+                        },
+                    }
+                )
+
+                variant = load_variant(path, {})
+
+                volumes = orchestrator_container_from_variant(variant)["runtime"]["args"]["volumes"]
+                launcher = [v for v in volumes if v.endswith(":/benchmark/wan_i2v_example.py")]
+                self.assertEqual(len(launcher), 1, volumes)
+                host = launcher[0].split(":")[0]
+                if extra:
+                    self.assertEqual(launcher, [own])
+                else:
+                    self.assertTrue(host.endswith("/xdit/scripts/wan_i2v_example.py"), host)
+                    self.assertTrue(Path(host).is_file(), host)
+                self.assertEqual(
+                    variant.inference["container_config"]["volume_dict"][host], "/benchmark/wan_i2v_example.py"
+                )
+
     def test_local_model_path_under_existing_mount_is_reused(self):
         path = self._write_config(
             {

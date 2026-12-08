@@ -49,13 +49,13 @@ The following suites are available. Every suite runs the same stages except
      - WAN 2.2 I2V native (``/app/Wan2.2/run.py``); one job per cluster node. No FID vs steps stage.
    * - ``xdit_wan22_i2v_14b_diffusers_single``
      - ``xdit_wan22_i2v_14b_diffusers_single.py``
-     - WAN Diffusers xFuser (``wan_i2v_example.py``); one job per cluster node.
+     - WAN Diffusers xFuser (packaged ``wan_i2v_example.py``); one job per cluster node.
    * - ``xdit_wan22_i2v_14b_diffusers_distributed``
      - ``xdit_wan22_i2v_14b_diffusers_distributed.py``
      - Unified WAN Diffusers xFuser torchrun across ``nnodes``.
    * - ``xdit_wan21_t2v_14b_diffusers_single``
      - ``xdit_wan21_t2v_14b_diffusers_single.py``
-     - WAN 2.1 T2V Diffusers (bind-mounted ``wan_t2v_example.py``); one job per cluster node.
+     - WAN 2.1 T2V Diffusers (packaged ``wan_t2v_example.py``); one job per cluster node.
    * - ``xdit_wan21_t2v_14b_diffusers_distributed``
      - ``xdit_wan21_t2v_14b_diffusers_distributed.py``
      - Unified WAN 2.1 T2V Diffusers torchrun across ``nnodes``.

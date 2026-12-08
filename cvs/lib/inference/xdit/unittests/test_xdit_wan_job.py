@@ -1,6 +1,8 @@
 """Unit tests for xdit_wan_job."""
 
+import json
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from cvs.lib.inference.xdit.xdit_flux_job import (
@@ -20,6 +22,7 @@ from cvs.lib.inference.xdit.xdit_wan_job import (
     WAN_XFUSER_VIDEO_CONTAINER_PATH,
     WAN_MODEL_FORMAT_DIFFUSERS,
     WanBenchmarkJob,
+    attach_packaged_wan_launcher,
     build_run_wan_diffusers_args,
     build_run_wan_native_args,
     build_run_wan_xfuser_example_args,
@@ -542,6 +545,56 @@ class TestWanOutputVerification(unittest.TestCase):
         }
         errors = validate_wan_xfuser_mounts(FakePssh(), ["10.0.0.1"], inference_dict, wan_params)
         self.assertEqual(errors, [])
+
+    def test_attach_packaged_wan_launcher_mounts_the_shipped_script_when_none_is_listed(self):
+        """A pip-installed CVS has no checkout to bind-mount; the packaged script is mounted at config load."""
+        for script in ('/benchmark/wan_i2v_example.py', '/benchmark/wan_t2v_example.py'):
+            with self.subTest(script=script):
+                volume_dict = {'/models': '/hf_home'}
+                wan_params = {
+                    'wan_diffusers_launcher': WAN_DIFFUSERS_LAUNCHER_XFUSER,
+                    'wan_diffusers_run_script': script,
+                }
+                mount = attach_packaged_wan_launcher(volume_dict, wan_params)
+                host_path = next(h for h, c in volume_dict.items() if c == script)
+                self.assertEqual(mount, f'{host_path}:{script}')
+                self.assertTrue(host_path.endswith(f'/scripts/{Path(script).name}'), host_path)
+                self.assertTrue(Path(host_path).is_file(), host_path)
+                self.assertEqual(volume_dict['/models'], '/hf_home')
+        listed = {'/my/wan_i2v_example.py': '/benchmark/wan_i2v_example.py'}
+        self.assertIsNone(
+            attach_packaged_wan_launcher(listed, {'wan_diffusers_launcher': WAN_DIFFUSERS_LAUNCHER_XFUSER})
+        )
+        self.assertEqual(listed, {'/my/wan_i2v_example.py': '/benchmark/wan_i2v_example.py'})
+        packaged = {}
+        self.assertIsNone(attach_packaged_wan_launcher(packaged, {'wan_diffusers_launcher': 'packaged'}))
+        self.assertEqual(packaged, {})
+
+    def test_validate_xfuser_mounts_still_requires_an_unknown_launcher_mount(self):
+        class FakePssh:
+            host_list = ['10.0.0.1']
+
+        errors = validate_wan_xfuser_mounts(
+            FakePssh(),
+            ['10.0.0.1'],
+            {'container_config': {'volume_dict': {}}},
+            {
+                'wan_diffusers_launcher': WAN_DIFFUSERS_LAUNCHER_XFUSER,
+                'wan_diffusers_run_script': '/benchmark/my_launcher.py',
+                'wan_xfuser_auto_input_image': True,
+            },
+        )
+        self.assertTrue(any('must bind-mount' in err for err in errors), errors)
+
+    def test_shipped_wan_configs_do_not_mount_a_checkout_path(self):
+        """The templates must not depend on a source checkout under the home directory."""
+        config_dir = Path(__file__).resolve().parents[4] / 'input' / 'config_file' / 'inference' / 'xdit'
+        wan_configs = sorted(config_dir.glob('mi*_xdit_wan*_diffusers_*.json'))
+        self.assertEqual(len(wan_configs), 8, wan_configs)
+        for path in wan_configs:
+            with self.subTest(config=path.name):
+                volumes = json.loads(path.read_text())['container']['runtime']['args']['volumes']
+                self.assertFalse([v for v in volumes if '/cvs/cvs/lib/' in v], volumes)
 
     def test_orchestrator_checks_fid_sweep_when_the_curve_is_on(self):
         class FakeOrch:

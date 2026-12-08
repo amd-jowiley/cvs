@@ -21,6 +21,7 @@ from __future__ import annotations
 import os
 import re
 import shlex
+from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from cvs.lib import globals
@@ -53,6 +54,8 @@ WAN_DIFFUSERS_LAUNCHER_XFUSER = "xfuser_example"
 RUN_WAN_NATIVE_PATH = "/app/Wan2.2/run.py"
 RUN_WAN_DIFFUSERS_PATH = "/app/Wan/run.py"
 WAN_XFUSER_EXAMPLE_CONTAINER_PATH = "/benchmark/wan_i2v_example.py"
+# the launchers CVS ships (wan_i2v_example.py, wan_t2v_example.py); mounted when the config gives no mount
+WAN_PACKAGED_SCRIPTS_DIR = Path(__file__).resolve().parent / "scripts"
 WAN_XFUSER_PYPACKAGES_ENV = "CVS_WAN_XFUSER_PYPACKAGES"
 CONTAINER_OUTPUT_MOUNT = "/outputs"
 WAN_DIFFUSERS_BENCHMARK_OUTPUT_DIR = "results/outputs"
@@ -720,6 +723,29 @@ def resolve_host_path_for_container_mount(
         if mount_target == container_path:
             return str(host_path)
     return None
+
+
+def attach_packaged_wan_launcher(
+    volume_dict: Dict[str, str],
+    wan_params: Mapping[str, Any],
+    inference_dict: Optional[Mapping[str, Any]] = None,
+) -> Optional[str]:
+    """Add the launcher CVS ships (by file name) to ``volume_dict`` when an xFuser config lists no mount for it.
+
+    Called at config load so the mount reaches the orchestrator's container launch. Returns the ``host:container``
+    entry added; None when the launcher is not xFuser, a mount is listed, or CVS ships no file of that name.
+    """
+    if resolve_wan_diffusers_launcher(wan_params, inference_dict) != WAN_DIFFUSERS_LAUNCHER_XFUSER:
+        return None
+    container_path = resolve_wan_diffusers_run_script(wan_params, inference_dict)
+    if container_path in volume_dict.values():
+        return None
+    host_path = WAN_PACKAGED_SCRIPTS_DIR / Path(container_path).name
+    if not host_path.is_file():
+        return None
+    volume_dict[str(host_path)] = container_path
+    log.info("Added packaged WAN launcher bind-mount %s -> %s", host_path, container_path)
+    return f"{host_path}:{container_path}"
 
 
 def _is_placeholder_mount_path(host_path: str) -> bool:

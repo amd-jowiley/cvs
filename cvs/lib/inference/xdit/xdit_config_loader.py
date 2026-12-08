@@ -129,6 +129,18 @@ def _bind_hf_token_file(inference, volume_dict, raw=None):
         _append_container_volume(raw, f"{host_path}:{_CONTAINER_HF_TOKEN_PATH}")
 
 
+def _bind_packaged_wan_launcher(volume_dict, params, inference, raw=None):
+    """A WAN xFuser config that lists no mount for its launcher gets the copy CVS ships, before the container starts."""
+    wan_params = (params or {}).get("wan22_i2v_a14b")
+    if not isinstance(wan_params, dict):
+        return
+    from cvs.lib.inference.xdit.xdit_wan_job import attach_packaged_wan_launcher
+
+    mount = attach_packaged_wan_launcher(volume_dict, wan_params, inference)
+    if mount and raw is not None:
+        _append_container_volume(raw, mount)
+
+
 def _append_container_volume(raw, mount):
     container = dict(raw.get("container") or {})
     runtime = dict(container.get("runtime") or {})
@@ -190,6 +202,7 @@ def _legacy_runtime_views(config, benchmark_params):
         inference["_resolved_ckpt_dir_container"] = "/model"
 
     _bind_hf_token_file(inference, volume_dict)
+    _bind_packaged_wan_launcher(volume_dict, benchmark_params, inference)
     container_config["volume_dict"] = volume_dict
     inference["container_config"] = container_config
     inference["output_base_dir_container"] = _mounted_path(volume_dict, output_base, "/outputs")
@@ -341,6 +354,7 @@ def _unified_runtime_views(raw):
         inference.setdefault("_resolved_ckpt_dir_container", mounted_model)
 
     _bind_hf_token_file(inference, volume_dict, raw)
+    _bind_packaged_wan_launcher(volume_dict, params, inference, raw)
     inference["container_config"]["volume_dict"] = volume_dict
 
     topology = str(raw.get("topology") or "")

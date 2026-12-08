@@ -211,7 +211,7 @@ The following parameters appear in every packaged xDiT template.
      - GPU device nodes. Distributed templates also pass InfiniBand devices.
    * - ``container.runtime.args.volumes``
      - ``host:container`` list
-     - Bind mounts. FLUX.1 adds ``run_usp.py``; FLUX.2 adds ``flux2_example.py``; WAN Diffusers adds ``wan_i2v_example.py``.
+     - Bind mounts. FLUX.1 adds ``run_usp.py``; FLUX.2 adds ``flux2_example.py``; WAN Diffusers adds the packaged ``wan_i2v_example.py`` or ``wan_t2v_example.py`` when none is listed.
    * - ``container.runtime.args.env``
      - ``{"NCCL_DEBUG": "ERROR"}``
      - Extra environment variables inside the container.
@@ -407,13 +407,15 @@ Adjust the host paths to your CVS checkout:
   "{home}/cvs/cvs/lib/inference/xdit/scripts/flux2_example.py:/benchmark/flux2_example.py"
   "{home}/cvs/cvs/lib/inference/xdit/scripts/fid_sweep.py:/benchmark/fid_sweep.py"
 
-**WAN Diffusers** mounts the xFuser example the same way:
+**WAN Diffusers** mounts the packaged xFuser example (``wan_i2v_example.py`` or ``wan_t2v_example.py``,
+whichever ``wan_diffusers_run_script`` names) when the list has no mount for it, so a pip-installed CVS
+needs no source checkout; list your own copy to override it:
 
 .. code:: json
 
-  "{home}/cvs/cvs/lib/inference/xdit/scripts/wan_i2v_example.py:/benchmark/wan_i2v_example.py"
+  "/path/to/my_wan_i2v_example.py:/benchmark/wan_i2v_example.py"
 
-When ``fid_nfe_steps`` is set, also mount ``fid_sweep.py`` at ``/benchmark/fid_sweep.py``.
+When ``fid_nfe_steps`` is set, the packaged ``fid_sweep.py`` is mounted at ``/benchmark/fid_sweep.py`` the same way.
 The per-run container only sees volumes from this list.
 
 Distributed templates add the host home directory, ``/dev/infiniband``, and the fabric
