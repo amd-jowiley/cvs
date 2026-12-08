@@ -843,6 +843,23 @@ def _perftest_cmd_file_line(cmd_parts, inst_count):
     return f'echo "{cmd}" >> /tmp/ib_cmds_file.txt'
 
 
+def _last_line(text):
+    lines = [line.strip() for line in str(text or '').splitlines() if line.strip()]
+    return lines[-1][:200] if lines else '(no output)'
+
+
+def _fail_setup_errors(node, text, err_pattern):
+    # quote the output: the per-instance log under /tmp is wiped by the next run
+    if not re.search('bytes of GPU buffer', text, re.I):
+        fail_test(
+            f'GPU buffer allocation failed or connection not set up for IB test on node {node}; '
+            f'last output line: {_last_line(text)}'
+        )
+    error_line = next((line for line in text.splitlines() if re.search(err_pattern, line, re.I)), None)
+    if error_line is not None:
+        fail_test(f'IB Test failed - error line on node {node}: {error_line.strip()}')
+
+
 def _fail_nonzero_perftest_rc(out_dict, instance_no):
     for node, out in out_dict.items():
         match = re.search(r'perftest_rc=(\d+)', out)
@@ -862,14 +879,11 @@ def get_ib_bw_pps(phdl, msg_size, cmd, instance_no=None, running=None, nodes=Non
     # Run some of the standard verifications
     out_dict = _exec_on_nodes(phdl, cmd, nodes)
     err_pattern = (
-        "Couldn't initialize ROCm device|Failed to init|Unable to open file descriptor|ERROR|FAIL|Segmentation fault"
+        "Couldn't initialize ROCm device|Couldn't allocate|Failed to init|Unable to open file descriptor|ERROR|FAIL"
+        "|Segmentation fault"
     )
     for node in out_dict.keys():
-        if not re.search('bytes of GPU buffer', out_dict[node], re.I):
-            fail_test(f'GPU Buffer allocation failed or Connection not setup for IB Test on node {node}')
-
-        if re.search(err_pattern, out_dict[node], re.I):
-            fail_test(f'IB Test failed - Error patterns seen on node {node}')
+        _fail_setup_errors(node, out_dict[node], err_pattern)
 
     # Collect the BW, PPS numbers
     pattern = r"{}\s+\d+\s+[0-9\.]+\s+([0-9\.]+)\s+([0-9\.]+)".format(msg_size)
@@ -913,17 +927,15 @@ def get_ib_lat_numb(phdl, msg_size, cmd, instance_no=None, result_nodes=None, ru
 
     out_dict = _exec_on_nodes(phdl, cmd, nodes)
     err_pattern = (
-        "Couldn't initialize ROCm device|Failed to init|Unable to open file descriptor|ERROR|FAIL|Segmentation fault"
+        "Couldn't initialize ROCm device|Couldn't allocate|Failed to init|Unable to open file descriptor|ERROR|FAIL"
+        "|Segmentation fault"
     )
     if result_nodes is not None:
         required_nodes = list(result_nodes)
     else:
         required_nodes = list(nodes if nodes is not None else out_dict)
     for node in out_dict:
-        if not re.search('bytes of GPU buffer', out_dict[node], re.I):
-            fail_test(f'GPU Buffer allocation failed or Connection not setup for IB Test on node {node}')
-        if re.search(err_pattern, out_dict[node], re.I):
-            fail_test(f'IB Test failed - Error patterns seen on node {node}')
+        _fail_setup_errors(node, out_dict[node], err_pattern)
 
     pattern = r"{}\s+\d+\s+([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)".format(
         msg_size
@@ -1504,6 +1516,8 @@ def split_list_into_n_chunks(original_list, n):
 
 def _to_float(x):
     """Convert ints/floats/strings to float. Accepts '1,234.5' and spaces."""
+    if x is None:  # a chart hole (no result); averages and rounding pass it through
+        return None
     if isinstance(x, (int, float)):
         return float(x)
     if isinstance(x, str):
@@ -1528,12 +1542,17 @@ def average_of_lists(lists):
     n = len(norm[0])
     if any(len(row) != n for row in norm):
         raise ValueError("All inner lists must be the same length")
-    # average column-wise
-    return [sum(col) / len(norm) for col in zip(*norm)]
+    # average column-wise over the values present; a column with none stays None
+    return [_mean_present(col) for col in zip(*norm)]
+
+
+def _mean_present(values):
+    present = [v for v in values if v is not None]
+    return sum(present) / len(present) if present else None
 
 
 def round_vals(list_a):
-    rounded_vals = [round(float(x), 2) for x in list_a]
+    rounded_vals = [round(float(x), 2) if x is not None else None for x in list_a]
     return rounded_vals
 
 
@@ -1621,20 +1640,33 @@ def generate_ibperf_bw_chart(res_dict, excel_file='ib_bw_pps_perf.xlsx', dmabuf_
             d_pps_total_list = []
             d_bw_total_list = []
 
+            missing = []
             for node in node_list:
                 d_msg_size_list.extend(msg_size_list)
                 for msg_size in msg_size_list:
                     tot_pps = 0.0
                     tot_bw = 0.0
+                    present = 0
                     for gpu_no in gpu_no_list:
-                        data = res_dict[app_name][msg_size][qp_count][node][gpu_no]
+                        # an instance that never reported (already failed) leaves a hole; chart it blank
+                        data = res_dict[app_name].get(msg_size, {}).get(qp_count, {}).get(node, {}).get(gpu_no)
+                        if data is None:
+                            missing.append(f'{node} GPU{gpu_no} msg {msg_size}')
+                            d_bw_gpu[gpu_no].append(None)
+                            d_pps_gpu[gpu_no].append(None)
+                            continue
                         d_bw_gpu[gpu_no].append(data['bw'])
                         d_pps_gpu[gpu_no].append(data['pps'])
                         tot_pps = tot_pps + float(data['pps'])
                         tot_bw = tot_bw + float(data['bw'])
+                        present += 1
+                    if not present:  # no GPU reported: a 0.0 total would drag the average down
+                        tot_bw = tot_pps = None
                     d_bw_total_list.append(tot_bw)
                     d_pps_total_list.append(tot_pps)
 
+            if missing:
+                log.warning('BW chart %s: no result for %s; cell left blank', sheet_name, ', '.join(missing))
             split_bw_list = split_list_into_n_chunks(d_bw_total_list, len(node_list))
             split_pps_list = split_list_into_n_chunks(d_pps_total_list, len(node_list))
             avg_bw_data = average_of_lists(split_bw_list)

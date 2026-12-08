@@ -339,6 +339,33 @@ class TestIbperfLib(unittest.TestCase):
         ibperf_lib.generate_ibperf_bw_chart(res_dict, 'test.xlsx')
         worksheet.merge_range.assert_any_call('A1:T1', 'Test ib_write_bw - BW, MPPS Numbers for 1 QPs', ANY)
 
+    @patch('xlsxwriter.Workbook')
+    def test_bw_chart_tolerates_a_missing_gpu_entry(self, mock_workbook_class):
+        """A node whose instance 1 never reported (fail_test does not raise) must not crash the chart."""
+        worksheet = mock_workbook_class.return_value.add_worksheet.return_value
+        full = {i: {'pps': '10', 'bw': '1'} for i in range(2)}
+        res_dict = {'ib_write_bw': {1024: {1: {'node1': full, 'node2': {0: {'pps': '10', 'bw': '1'}}}}}}
+        with self.assertLogs(ibperf_lib.log, level='WARNING') as captured:
+            ibperf_lib.generate_ibperf_bw_chart(res_dict, 'test.xlsx')
+        self.assertTrue(any('node2 GPU1' in line for line in captured.output), captured.output)
+        self.assertTrue(mock_workbook_class.return_value.close.called)
+        written = [c.args for c in worksheet.write_column.call_args_list]
+        self.assertTrue(any(None in list(args[-1]) for args in written if isinstance(args[-1], list)), written)
+        self.assertEqual(ibperf_lib.average_of_lists([[1.0, None], [3.0, None]]), [2.0, None])
+        self.assertEqual(ibperf_lib.round_vals([1.234, None]), [1.23, None])
+
+    @patch('xlsxwriter.Workbook')
+    def test_bw_chart_node_without_any_result_has_no_total(self, mock_workbook_class):
+        """A node that never reported must not contribute a 0.0 total to the cluster average."""
+        worksheet = mock_workbook_class.return_value.add_worksheet.return_value
+        full = {i: {'pps': '10', 'bw': '4'} for i in range(2)}
+        res_dict = {'ib_write_bw': {1024: {1: {'node1': full, 'node2': {}}}}}
+        with self.assertLogs(ibperf_lib.log, level='WARNING'):
+            ibperf_lib.generate_ibperf_bw_chart(res_dict, 'test.xlsx')
+        written = [list(c.args[-1]) for c in worksheet.write_column.call_args_list if isinstance(c.args[-1], list)]
+        # the cluster average over the one node present; (8 + 0) / 2 = 4 under the old code
+        self.assertEqual(written.count([8.0]), 1, written)
+
     def test_latency_chart_uses_available_rows(self):
         latency = {'t_min': '10.66', 't_max': '13.76', 't_avg': '10.98', 't_stdev': '0.10', 't_99_pct': '12.01'}
         results = {'ib_read_lat': {8192: {'server': {}, 'client': {0: latency}}}}
@@ -432,6 +459,28 @@ class TestWaitForPerftestExit(unittest.TestCase):
 
 
 class TestGetIbBwPps(unittest.TestCase):
+    @patch.object(ibperf_lib, 'fail_test')
+    def test_setup_failures_quote_the_output(self, mock_fail):
+        """The failure messages carry the output line so the reason survives the wiped /tmp log."""
+        phdl = MagicMock()
+        alloc = 'Couldn\'t allocate MR\nFailed to create MR\n'
+        phdl.exec.return_value = {'node1': alloc, 'node2': ''}
+        ibperf_lib.get_ib_bw_pps(phdl, 8192, 'cat /tmp/ib_perf_0_logs', running=[])
+        messages = [c.args[0] for c in mock_fail.call_args_list]
+        self.assertIn(
+            'GPU buffer allocation failed or connection not set up for IB test on node node1; last output line: Failed to create MR',
+            messages,
+        )
+        self.assertIn("IB Test failed - error line on node node1: Couldn't allocate MR", messages)
+        self.assertIn(
+            'GPU buffer allocation failed or connection not set up for IB test on node node2; last output line: (no output)',
+            messages,
+        )
+        mock_fail.reset_mock()
+        ibperf_lib.get_ib_lat_numb(phdl, 8192, 'cat /tmp/ib_perf_0_logs', running=[])
+        lat_messages = [c.args[0] for c in mock_fail.call_args_list]
+        self.assertIn("IB Test failed - error line on node node1: Couldn't allocate MR", lat_messages)
+
     @patch.object(ibperf_lib, 'fail_test')
     def test_stops_polling_once_every_node_reports(self, mock_fail):
         phdl = MagicMock()
