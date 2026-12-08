@@ -880,10 +880,16 @@ def _actionable_amdgpu_blob(event):
     return blob
 
 
+_DMESG_HIT_ITEMS = 5
+
+
 def _hit_record(hits, message):
     if not hits:
         return _pass_record('clean'), None
-    return _fail_record('amdgpu', message, 'seen'), message
+    # name the lines: a verdict that only says 'errors on node N' cannot be acted on
+    message = f'{message}: {hits[0]}' + (f' (+{len(hits) - 1} more)' if len(hits) > 1 else '')
+    items = [_fail_item('amdgpu', line) for line in hits[:_DMESG_HIT_ITEMS]]
+    return build_node_record('fail', items, f'{len(hits)} line(s)'), message
 
 
 def eval_dmesg_node_events(events_by_node, denied_nodes=None):

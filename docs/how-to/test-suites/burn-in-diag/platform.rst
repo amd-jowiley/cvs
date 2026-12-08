@@ -70,6 +70,8 @@ You can list all available host check test cases using the CLI:
     - test_check_dmesg_driver_errors
     - test_check_ifoe_sw_details
 
+``test_check_dmesg_driver_errors`` names the first matched kernel-log line in the failure message and lists the matched lines in the Run Deck.
+
 Run the platform host check suite:
 
 .. code:: bash

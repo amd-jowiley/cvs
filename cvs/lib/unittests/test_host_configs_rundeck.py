@@ -218,6 +218,20 @@ class TestHostFlags(unittest.TestCase):
                 self.assertEqual(driver['n1']['status'], driver_status)
                 self.assertEqual(reset['n1']['status'], reset_status)
 
+    def test_dmesg_hits_name_the_lines(self):
+        """A failing node names the matched line in the message and carries every line (capped) in the record."""
+        lines = [f'amdgpu 0000:0{i}:00.0: amdgpu: ring gfx_0.0.0 timeout error {i}' for i in range(7)]
+        blobs = [f'x: {line}' for line in lines]  # event_match_lines renders 'description: match'
+        events = [self._event(line) for line in lines]
+        driver, messages, _, _ = host_configs_rundeck.eval_dmesg_node_events({'n1': events})
+        self.assertEqual(messages, [f'Dmesg has amdgpu driver errors on node n1: {blobs[0]} (+6 more)'])
+        self.assertEqual(driver['n1']['status'], 'fail')
+        self.assertEqual([item['message'] for item in driver['n1']['items']], blobs[:5])
+        self.assertEqual(driver['n1']['items_summary'], '7 line(s)')
+        one, one_messages, _, _ = host_configs_rundeck.eval_dmesg_node_events({'n1': [self._event(lines[0])]})
+        self.assertEqual(one_messages, [f'Dmesg has amdgpu driver errors on node n1: {blobs[0]}'])
+        self.assertEqual(one['n1']['items_summary'], '1 line(s)')
+
     def test_dmesg_node_events_record_denied_nodes(self):
         driver, driver_messages, reset, reset_messages = host_configs_rundeck.eval_dmesg_node_events(
             {'n1': []},
@@ -255,7 +269,7 @@ class TestHostFlags(unittest.TestCase):
             {'n236': [self._event('amdgpu 0000:03:00.0: amdgpu: WALKER_ERROR: 0x1')]}
         )
         self.assertEqual(dirty['n236']['status'], 'fail')
-        self.assertEqual(dirty_messages, ['Dmesg has amdgpu driver errors on node n236'])
+        self.assertEqual([m.split(': ')[0] for m in dirty_messages], ['Dmesg has amdgpu driver errors on node n236'])
 
     def test_dmesg_events_ignore_only_whitelisted_benign_lines(self):
         events = {
@@ -293,7 +307,7 @@ class TestHostFlags(unittest.TestCase):
         }
         acpi_records, acpi_messages = host_configs_rundeck.eval_dmesg_driver_events(acpi)
         self.assertEqual(acpi_records['n1']['status'], 'fail')
-        self.assertEqual(acpi_messages, ['Dmesg has amdgpu driver errors on node n1'])
+        self.assertEqual([m.split(': ')[0] for m in acpi_messages], ['Dmesg has amdgpu driver errors on node n1'])
 
         fatal = {
             'n1': [
@@ -307,7 +321,7 @@ class TestHostFlags(unittest.TestCase):
         }
         failed, failed_messages = host_configs_rundeck.eval_dmesg_driver_events(fatal)
         self.assertEqual(failed['n1']['status'], 'fail')
-        self.assertEqual(failed_messages, ['Dmesg has amdgpu driver errors on node n1'])
+        self.assertEqual([m.split(': ')[0] for m in failed_messages], ['Dmesg has amdgpu driver errors on node n1'])
 
     def test_dmesg_driver_events_keep_sw_driver_without_amdgpu_text(self):
         crash = {
@@ -322,7 +336,7 @@ class TestHostFlags(unittest.TestCase):
         }
         records, messages = host_configs_rundeck.eval_dmesg_driver_events(crash)
         self.assertEqual(records['n1']['status'], 'fail')
-        self.assertEqual(messages, ['Dmesg has amdgpu driver errors on node n1'])
+        self.assertEqual([m.split(': ')[0] for m in messages], ['Dmesg has amdgpu driver errors on node n1'])
 
         other = {
             'n1': [
