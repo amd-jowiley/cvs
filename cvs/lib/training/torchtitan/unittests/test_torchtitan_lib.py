@@ -92,6 +92,25 @@ class TestTorchTitanTrainingJobLogPaths(unittest.TestCase):
         self.assertIn(write_path, log_files, 'scan_for_training_errors path does not match write path')
 
     @patch('cvs.lib.training.torchtitan.torchtitan_lib.detect_rocm_path')
+    def test_distributed_node_zero_hosts_the_rendezvous_store(self, mock_detect_rocm):
+        """torchrun picks the store host by hostname lookup, which fails where the hostname resolves to loopback; node 0 says so explicitly."""
+        mock_detect_rocm.return_value = '/opt/rocm'
+        job = TorchTitanTrainingJob(
+            orch=self.mock_orch,
+            variant_config=self.mock_variant_config,
+            run_label='llama3_1_8b-mi355-bs48-mbs6-bf16',
+            distributed_training=True,
+        )
+        job.build_training_job_cmd()
+        self.assertIn('--rdzv_conf is_host=1 ', job.job_cmd_list[0])
+        self.assertIn(f'--local_addr {job.master_address} ', job.job_cmd_list[0])
+        for i, cmd in enumerate(job.job_cmd_list):
+            self.assertIn(f'nohup torchrun --nnodes {job.nnodes} --node_rank={i} ', cmd)
+        for cmd in job.job_cmd_list[1:]:
+            self.assertIn('--rdzv_conf is_host=0 ', cmd)
+            self.assertNotIn('--local_addr', cmd)
+
+    @patch('cvs.lib.training.torchtitan.torchtitan_lib.detect_rocm_path')
     def test_log_path_consistency_distributed(self, mock_detect_rocm):
         """Test that write and read paths match for distributed training."""
         mock_detect_rocm.return_value = '/opt/rocm'

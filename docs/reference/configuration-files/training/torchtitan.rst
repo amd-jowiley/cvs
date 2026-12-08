@@ -192,7 +192,9 @@ Top-level fields
      - Node count; must match the cluster file.
    * - ``master_address``
      - ``127.0.0.1`` / ``<changeme>``
-     - Head-node IP for distributed coordination.
+     - Head-node address for distributed coordination. It must be an address of node 0, the first
+       host in the cluster file (the default): node 0 hosts the rendezvous store and advertises
+       this address to the other nodes.
    * - ``nic_type``
      - ``thor2``
      - NIC family; ``thor2`` triggers Broadcom RDMA-lib copy.

@@ -540,10 +540,13 @@ class TorchTitanTrainingJob:
 
         if self.distributed_training:
             for i in range(self.nnodes):
+                # torchrun hands the workers the rank-0 agent's address; the configured one resolves, the hostname may not
+                local_addr = f'--local_addr {shlex.quote(str(self.master_address))} ' if i == 0 else ''
                 torchrun_cmd = (
                     f'torchrun --nnodes {self.nnodes} --node_rank={i} --nproc_per_node {nproc_per_node} '
                     f'--rdzv_id 101 --rdzv_backend c10d '
                     f'--rdzv_endpoint "{self.master_address}:29500" '
+                    f'--rdzv_conf is_host={1 if i == 0 else 0} {local_addr}'
                     f'--role rank --tee 3 '
                     f'--module torchtitan.train --job.config_file {config_file_path}'
                 )
