@@ -168,6 +168,11 @@ Shipped config templates and the suites they target:
    * - ``mi3xx_xdit_wan21_t2v_14b_diffusers_distributed.json`` or ``mi35x_xdit_wan21_t2v_14b_diffusers_distributed.json``
      - ``xdit_wan21_t2v_14b_diffusers_distributed``
 
+The Wan2.2 diffusers config files are named ``*_xdit_wan22_14b_diffusers_*.json``
+while their suites are ``xdit_wan22_i2v_14b_diffusers_single`` and
+``xdit_wan22_i2v_14b_diffusers_distributed``: ``i2v`` appears only in the suite name.
+``cvs run`` reports ``Unknown test`` for a suite name copied from the config file name.
+
 Each workload has one shared threshold file (``xdit_<workload>_threshold.json``).
 ``mi3xx`` and ``mi35x`` configs for the same workload reference that same file.
 GPU keys inside it (``mi300x``, ``mi325``, ``mi350``, ``mi355``, ``auto``) select the limit.

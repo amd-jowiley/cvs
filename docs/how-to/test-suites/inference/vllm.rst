@@ -169,6 +169,14 @@ cell (``ISL=1024,OSL=1024,TP=8,PP=2,CONC=16``). Each cell lists the same
 the zeros with measured limits before setting ``enforce_thresholds`` to
 ``true``.
 
+Measured limits are calibrated for the packaged prompt count. A cut-down
+smoke run (for example ``num_prompts`` lowered from the packaged value to 8) serves fewer
+requests per cell, so its throughput lands below a limit measured on the full
+count and its first-batch TTFT lands above it. For such runs keep
+``enforce_thresholds`` ``false`` or point ``threshold_json`` at a file sized
+for that prompt count; the verdict is otherwise a sizing artifact, not a
+regression.
+
 .. _vllm-run-tests:
 
 Run the suite

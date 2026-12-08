@@ -72,6 +72,10 @@ MI300X, MI325X, and MI350X (``gpu_name`` hint ``mi325``). ``mi35x`` covers MI355
      - ``xdit_wan21_t2v_14b_diffusers_distributed_threshold.json``
      - ``xdit_wan21_t2v_14b_diffusers_distributed``
 
+The Wan2.2 diffusers files and threshold file are named ``*wan22_14b_diffusers*`` while
+the suites they drive are ``xdit_wan22_i2v_14b_diffusers_single`` and
+``xdit_wan22_i2v_14b_diffusers_distributed``: ``i2v`` appears only in the suite name.
+
 Copy a template and its threshold file:
 
 .. code:: bash

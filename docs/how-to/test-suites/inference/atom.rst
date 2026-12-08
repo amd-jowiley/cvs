@@ -131,7 +131,10 @@ vLLM and SGLang parity configs live in ``inference/atom/`` (for example
 not ``cvs run vllm`` or ``cvs run sglang``.
 
 To smoke-test a single sweep cell, pass ``-k``, for example
-``-k "w1_1k_1k-conc128"``.
+``-k "w1_1k_1k-conc128"``. Limits are calibrated for the packaged prompt count of
+each cell; a smoke run with fewer prompts misses throughput and TTFT limits by
+construction, so keep ``enforce_thresholds: false`` for it or size a separate
+threshold file.
 
 After ``git pull``, run ``make install`` before
 ``source .cvs_venv/bin/activate``. On SPUR or Slurm, run ``make install``
