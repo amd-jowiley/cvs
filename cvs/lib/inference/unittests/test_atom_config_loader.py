@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -830,6 +832,52 @@ class TestATOMAtomConfigLoader(unittest.TestCase):
                             f"{label}: missing threshold cell {cell!r}",
                         )
         self.assertGreater(loaded, 0)
+
+
+class TestATOMConfigCopiedUnderAnotherName(unittest.TestCase):
+    """A copied config keeps working whatever the operator names it."""
+
+    def setUp(self):
+        self.atom_dir = Path(__file__).resolve().parents[3] / "input/config_file/inference/atom"
+        self.workdir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.workdir)
+
+    def _copy_as(self, shipped_name, copied_name, drop_gpu_arch=False):
+        raw = json.loads((self.atom_dir / shipped_name).read_text(encoding="utf-8"))
+        if drop_gpu_arch:
+            raw.pop("gpu_arch", None)
+        threshold = raw.get("threshold_json")
+        if threshold:
+            shutil.copy(self.atom_dir / threshold, self.workdir / threshold)
+        copied = self.workdir / copied_name
+        copied.write_text(json.dumps(raw, indent=2), encoding="utf-8")
+        return copied
+
+    def test_renamed_config_with_explicit_gpu_arch_loads(self):
+        copied = self._copy_as("mi355x_atom_vllm_deepseek-r1_fp8_single.json", "atom_smoke_notoken.json")
+        variant = load_variant(copied, _cluster_dict())
+        self.assertEqual(variant.gpu_arch, "mi355x")
+
+    def test_omitted_gpu_arch_on_an_unmatched_name_names_both_remedies(self):
+        copied = self._copy_as(
+            "mi355x_atom_vllm_deepseek-r1_fp8_single.json", "atom_smoke_notoken.json", drop_gpu_arch=True
+        )
+        with self.assertRaises(ValueError) as ctx:
+            load_variant(copied, _cluster_dict())
+        message = str(ctx.exception)
+        self.assertIn("gpu_arch is not set in atom_smoke_notoken.json", message)
+        self.assertIn("cannot be inferred from its file name", message)
+        self.assertIn('add a top-level "gpu_arch" (for example "mi355x" or "mi3xx")', message)
+        self.assertIn("name the file {gpu}_atom_*.json", message)
+
+    def test_every_shipped_config_loads_under_an_arbitrary_name(self):
+        for shipped in sorted(self.atom_dir.glob("*.json")):
+            if "threshold" in shipped.name:
+                continue
+            with self.subTest(config=shipped.name):
+                copied = self._copy_as(shipped.name, "custom_smoke.json")
+                variant = load_variant(copied, _cluster_dict())
+                self.assertEqual(variant.gpu_arch, shipped.name.split("_atom_")[0])
 
 
 if __name__ == "__main__":

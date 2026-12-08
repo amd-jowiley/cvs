@@ -1,5 +1,6 @@
 {
   "_comment": "DeepSeek-V4-Flash FP8 single-node vLLM parity (MI3xx/MI325X). Thresholds are not a gate.",
+  "gpu_arch": "mi3xx",
   "enforce_thresholds": false,
   "threshold_json": "mi325x_atom_vllm_deepseek-v4-flash_fp8_single_threshold.json",
   "paths": {

@@ -1,5 +1,6 @@
 {
   "_comment": "Kimi K2.7-Code MXFP4 on MI355X/gfx950, TP4. Native MXFP4 — do not use as a gfx942 gate. Bring-up stem for Spur/managed 355 labs. Calibrate thresholds after the first clean run.",
+  "gpu_arch": "mi355x",
   "threshold_json": "mi355x_atom_kimi-k27-code_mxfp4_single_threshold.json",
   "paths": {
     "shared_fs": "/home/{user-id}",

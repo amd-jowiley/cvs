@@ -254,7 +254,7 @@ Fields:
      - Sibling threshold filename.
    * - ``gpu_arch``
      - no
-     - Taken from the ``{gpu}_atom_`` filename prefix when omitted.
+     - ``mi3xx`` or ``mi355x``. Every shipped config sets it, so a copy may have any file name. When omitted, taken from the ``{gpu}_atom_`` filename prefix; a file that sets neither fails at load, and the error names both options.
    * - ``paths``
      - yes
      - ``shared_fs``, ``models_dir``, ``log_dir``, ``hf_token_file``.

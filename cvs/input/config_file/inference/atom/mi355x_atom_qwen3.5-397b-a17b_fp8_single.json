@@ -1,4 +1,5 @@
 {
+  "gpu_arch": "mi355x",
   "framework": "atom",
   "default_profile": "perf",
   "threshold_json": "mi355x_atom_qwen3.5-397b-a17b_fp8_threshold.json",

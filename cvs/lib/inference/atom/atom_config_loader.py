@@ -449,7 +449,9 @@ def gpu_arch_from_config_path(config_path) -> str:
     match = _CONFIG_STEM_GPU_ARCH.match(stem)
     if not match:
         raise ValueError(
-            f"config filename must be {{gpu}}_atom_*.json to infer gpu_arch (got {Path(config_path).name})"
+            f"gpu_arch is not set in {Path(config_path).name} and cannot be inferred from its file name: "
+            'add a top-level "gpu_arch" (for example "mi355x" or "mi3xx") to the config, '
+            "or name the file {gpu}_atom_*.json"
         )
     return match.group(1)
 

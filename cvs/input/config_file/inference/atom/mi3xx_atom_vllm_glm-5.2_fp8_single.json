@@ -1,5 +1,6 @@
 {
   "_comment": "GLM-5.2-FP8 vLLM on one mi3xx node, TP8. Thresholds stay unenforced.",
+  "gpu_arch": "mi3xx",
   "enforce_thresholds": false,
   "threshold_json": "mi325x_atom_vllm_glm-5.2_fp8_single_threshold.json",
   "paths": {

@@ -59,6 +59,12 @@ sits beside the config you pass to ``--config_file``:
 Config stems use ``mi3xx_*`` (gfx942) or ``mi355x_*`` (gfx950). Threshold
 files use ``mi325x_*`` or ``mi355x_*`` — match the platform you calibrated on.
 
+The copy may have any file name: every shipped config sets a top-level
+``gpu_arch`` (``mi3xx`` or ``mi355x``), which the loader uses. When a config
+omits ``gpu_arch``, CVS reads it from the ``{gpu}_atom_`` file-name prefix
+and the run stops at config load when the name has no such prefix. Keep the
+``gpu_arch`` key when you rename a copy.
+
 Edit placeholders
 -----------------
 
