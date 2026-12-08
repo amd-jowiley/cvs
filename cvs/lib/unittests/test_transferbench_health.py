@@ -5,6 +5,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from cvs.core.runtimes.docker import DockerRuntime
 from cvs.lib import utils_lib
 
@@ -250,6 +252,13 @@ Testing all-to-all XGMI copies
 FAIL (56 test(s))
 """
 
+# TransferBench v1.67.00 on gfx950 declines the preset and exits 1 without running a sub-test.
+HEALTHCHECK_UNSUPPORTED = """\
+TransferBench v1.67.00 (HEAD:2bc42cd) (with NIC+POD support) (Single-node mode)
+[WARN] healthcheck preset is currently not supported on this hardware
+       Detected 8 x [gfx950] with [256] subexecutors per GPU
+"""
+
 
 class TestParseTbHealthcheck(unittest.TestCase):
     def test_all_pass_does_not_fail(self):
@@ -282,6 +291,39 @@ class TestParseTbHealthcheck(unittest.TestCase):
         with patch.object(tb, 'fail_test') as fail_test:
             tb.parse_tb_healthcheck({}, ['nodeA', 'nodeB'])
         self.assertEqual(fail_test.call_count, 2)
+
+    def test_unsupported_preset_on_every_node_skips(self):
+        results = {n: {'output': HEALTHCHECK_UNSUPPORTED, 'exit_code': 1} for n in ('nodeA', 'nodeB')}
+        with patch.object(tb, 'fail_test') as fail_test, self.assertRaises(pytest.skip.Exception) as ctx:
+            tb.parse_tb_healthcheck(results, ['nodeA', 'nodeB'])
+        fail_test.assert_not_called()
+        self.assertIn('not supported', str(ctx.exception))
+
+    def test_unsupported_preset_does_not_skip_over_an_earlier_failure(self):
+        results = {'nodeA': {'output': HEALTHCHECK_UNSUPPORTED, 'exit_code': 1}}
+        tb.globals.error_list = ['scan_test_results: ABORT seen on nodeA']
+        try:
+            with patch.object(tb, 'fail_test') as fail_test:
+                tb.parse_tb_healthcheck(results, ['nodeA'])
+        finally:
+            tb.globals.error_list = []
+        fail_test.assert_not_called()
+
+    def test_unsupported_preset_on_one_node_neither_skips_nor_fails(self):
+        results = {
+            'nodeA': {'output': HEALTHCHECK_UNSUPPORTED, 'exit_code': 1},
+            'nodeB': {'output': HEALTHCHECK_ALL_PASS, 'exit_code': 0},
+        }
+        with patch.object(tb, 'fail_test') as fail_test:
+            tb.parse_tb_healthcheck(results, ['nodeA', 'nodeB'])
+        fail_test.assert_not_called()
+
+    def test_unsupported_preset_with_missing_host_fails_not_skips(self):
+        results = {'nodeA': {'output': HEALTHCHECK_UNSUPPORTED, 'exit_code': 1}}
+        with patch.object(tb, 'fail_test') as fail_test:
+            tb.parse_tb_healthcheck(results, ['nodeA', 'nodeB'])
+        fail_test.assert_called_once()
+        self.assertIn('no result for node nodeB', fail_test.call_args.args[0])
 
     def test_generic_scan_misses_healthcheck_failure(self):
         with patch('cvs.lib.utils_lib.fail_test') as fail_test:

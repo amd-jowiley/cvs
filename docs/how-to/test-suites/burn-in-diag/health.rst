@@ -141,6 +141,13 @@ You can list all available TransferBench test cases using the CLI:
     - test_transfer_bench_scaling
     - test_transfer_bench_schmoo
 
+.. note::
+
+   ``test_transfer_bench_healthcheck`` is skipped, with the reason in the pytest output, when
+   TransferBench reports on every node that its ``healthcheck`` preset is not supported on that
+   hardware (TransferBench v1.67.00 says so on gfx950). A failed sub-test, or any other non-zero
+   exit, still fails the test.
+
 Run the TransferBench test:
 
 1. Run the installation:

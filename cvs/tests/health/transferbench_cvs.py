@@ -465,19 +465,28 @@ def parse_tb_schmoo_bw(out_dict, exp_dict):
 
 # e.g. "Testing all-to-all XGMI copies             ........FAIL (56 test(s))"
 _TB_HEALTHCHECK_FAIL_RE = re.compile(r'(?m)^[ \t]*Testing\s+(.+?)\s*\.{2,}\s*FAIL(?:\s*\((\d+)\s+test\(s\)\))?')
+# e.g. "[WARN] healthcheck preset is currently not supported on this hardware" (v1.67.00 on gfx950, exit 1)
+_TB_HEALTHCHECK_UNSUPPORTED = 'healthcheck preset is currently not supported on this hardware'
 
 
 def parse_tb_healthcheck(results, expected_hosts):
     """Fail on a non-zero TransferBench healthcheck exit code, naming failed sub-tests from the output.
 
     Sharded SSH runs omit hosts pruned as unreachable earlier, so every expected host must have a result.
+    A node where TransferBench declines the preset as unsupported on its hardware is not a failure; when
+    every expected node declines and nothing failed earlier, the test is skipped with that reason.
     """
     for node in expected_hosts:
         if node not in results:
             fail_test(f"TransferBench healthcheck returned no result for node {node}")
+    unsupported = []
     for node, res in results.items():
         output = res.get('output') or ''
         failed = _TB_HEALTHCHECK_FAIL_RE.findall(output)
+        if not failed and _TB_HEALTHCHECK_UNSUPPORTED in output:
+            log.warning('TransferBench healthcheck preset is not supported on node %s; not a failure', node)
+            unsupported.append(node)
+            continue
         for name, count in failed:
             fail_test(f"TransferBench healthcheck '{name.strip()}' FAIL ({count or '?'} test(s)) on node {node}")
         if res.get('exit_code') != 0 and not failed:
@@ -485,6 +494,9 @@ def parse_tb_healthcheck(results, expected_hosts):
                 f"TransferBench healthcheck exited with code {res.get('exit_code')} on node {node}. "
                 f"Output: {_tb_output_excerpt(output)}"
             )
+    # a failure already recorded (scan_test_results, a missing host) must not be hidden behind a skip
+    if unsupported and set(unsupported) == set(expected_hosts) and not globals.error_list:
+        pytest.skip(f"TransferBench healthcheck preset is not supported on this hardware ({len(unsupported)} node(s))")
 
 
 def _capture_tb_rundeck(res_dict, cluster_dict, recorder, *args):
