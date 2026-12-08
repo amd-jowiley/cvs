@@ -86,9 +86,14 @@ def _parse_training_results(output):
 
 
 def _is_training_complete(output, iterations):
-    """Return True if training log shows the configured final step."""
+    """Return True if training log shows the configured final step or TorchTitan's completion line.
+
+    TorchTitan prints a ``step:`` line every ``metrics.log_freq`` steps (10 by default), so an
+    iteration count that is not a multiple of it never logs the final step; rank 0 still prints
+    "Training completed" when the loop ends.
+    """
     final_step_pattern = rf'step:\s+{iterations}\b'
-    return bool(re.search(final_step_pattern, output, re.I))
+    return bool(re.search(final_step_pattern, output, re.I) or re.search(r'Training completed', output))
 
 
 def _has_nan_inf_results(output):
@@ -650,40 +655,47 @@ class TorchTitanTrainingJob:
         summarized.update(derive_step_time_stats(rows))
         return summarized
 
-    def scan_for_training_errors(self):
-        """Scan training logs for known error patterns."""
-        if self.distributed_training:
-            log_files = [f'{self.combo_log_dir}/out-node{i}/training.log' for i in range(self.nnodes)]
-        else:
-            log_files = [f'{self.combo_log_dir}/out-node0/training.log']
+    def _node_count(self):
+        return self.nnodes if self.distributed_training else 1
 
-        for log_file in log_files:
-            out_dict = self.orch.exec(f'tail -1000 {log_file}')
-            for host, output in out_dict.items():
-                if not output:
-                    continue
-                for err_type, pattern in training_err_dict.items():
-                    if re.search(pattern, output, re.I):
-                        fail_test(f'{err_type} detected in training log on {host}')
+    def _node_log_tail(self, node_idx, tail_lines):
+        """Last lines of one node's own training log, read on that node.
+
+        Returns:
+            tuple: (host, text); text is '' when the node returned nothing.
+        """
+        host = list(self.orch.hosts)[node_idx]
+        log_path = f'{self.combo_log_dir}/out-node{node_idx}/training.log'
+        out_dict = self.orch.exec(f'tail -{tail_lines} {shlex.quote(log_path)}', hosts=[host]) or {}
+        return host, out_dict.get(host) or ''
+
+    def scan_for_training_errors(self):
+        """Scan every node's own training log for known error patterns."""
+        for i in range(self._node_count()):
+            host, output = self._node_log_tail(i, 1000)
+            if not output:
+                continue
+            for err_type, pattern in training_err_dict.items():
+                if re.search(pattern, output, re.I):
+                    fail_test(f'{err_type} detected in training log on {host}')
 
     def poll_for_training_completion(self, time_between_iters=120):
-        """Poll training logs until completion."""
+        """Poll every node's own training log until node 0 logs the final step."""
         max_iters = 60
-
-        log_file = f'{self.combo_log_dir}/out-node0/training.log'
 
         for iteration in range(max_iters):
             time.sleep(time_between_iters)
             log.info(f'Polling iteration {iteration + 1}/{max_iters}')
 
-            out_dict = self.orch.exec(f'tail -500 {log_file}')
-            for host, output in out_dict.items():
-                if output and _is_training_complete(output, self.iterations):
-                    log.info(f'Training completed on {host}')
-                    return
-
+            tails = [self._node_log_tail(i, 500) for i in range(self._node_count())]
+            for host, output in tails:
                 if output and _has_nan_inf_results(output):
                     fail_test(f'NaN/Inf detected in training output on {host}')
+            # Rank 0 prints the step line, and rank 0 runs on node 0.
+            host, output = tails[0]
+            if output and _is_training_complete(output, self.iterations):
+                log.info(f'Training completed on {host}')
+                return
 
         fail_test(f'Training did not complete within {max_iters * time_between_iters} seconds')
 

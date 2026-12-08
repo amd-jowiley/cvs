@@ -91,6 +91,134 @@ class TestTorchTitanTrainingJobLogPaths(unittest.TestCase):
         log_files = [f'{job.combo_log_dir}/out-node0/training.log']
         self.assertIn(write_path, log_files, 'scan_for_training_errors path does not match write path')
 
+    def _per_node_exec(self, logs):
+        """exec side effect: each host answers only for its own out-node<i> log, as a per-node filesystem does."""
+
+        def _exec(cmd, hosts=None, **kwargs):
+            answer = {}
+            for host in hosts or self.mock_orch.hosts:
+                idx = self.mock_orch.hosts.index(host)
+                answer[host] = logs[idx] if f'/out-node{idx}/training.log' in cmd else ''
+            return answer
+
+        return _exec
+
+    @patch('cvs.lib.training.torchtitan.torchtitan_lib.time.sleep')
+    @patch('cvs.lib.training.torchtitan.torchtitan_lib.fail_test')
+    @patch('cvs.lib.training.torchtitan.torchtitan_lib.detect_rocm_path')
+    def test_poll_reads_each_nodes_own_log(self, mock_detect_rocm, mock_fail, _sleep):
+        """A NaN that only node 1 logs is reported for node 1; a poll of node 0's path on every host never sees it."""
+        mock_detect_rocm.return_value = '/opt/rocm'
+        self.mock_orch.exec = MagicMock(side_effect=self._per_node_exec(['step: 3 loss: 2.1', 'loss: nan']))
+        mock_fail.side_effect = AssertionError
+        job = TorchTitanTrainingJob(
+            orch=self.mock_orch,
+            variant_config=self.mock_variant_config,
+            run_label='llama3_1_8b-mi355-bs48-mbs6-bf16',
+            distributed_training=True,
+        )
+        self.mock_orch.exec.reset_mock()
+        with self.assertRaises(AssertionError):
+            job.poll_for_training_completion(time_between_iters=0)
+        mock_fail.assert_called_once_with('NaN/Inf detected in training output on host2')
+        reads = sorted(
+            (call.args[0], tuple(call.kwargs.get('hosts') or ())) for call in self.mock_orch.exec.call_args_list
+        )
+        self.assertEqual(
+            reads,
+            [
+                (f'tail -500 {job.combo_log_dir}/out-node0/training.log', ('host1',)),
+                (f'tail -500 {job.combo_log_dir}/out-node1/training.log', ('host2',)),
+            ],
+        )
+
+    @patch('cvs.lib.training.torchtitan.torchtitan_lib.time.sleep')
+    @patch('cvs.lib.training.torchtitan.torchtitan_lib.fail_test')
+    @patch('cvs.lib.training.torchtitan.torchtitan_lib.detect_rocm_path')
+    def test_poll_completes_on_node_zero_final_step(self, mock_detect_rocm, mock_fail, _sleep):
+        mock_detect_rocm.return_value = '/opt/rocm'
+        self.mock_orch.exec = MagicMock(side_effect=self._per_node_exec(['step: 10 loss: 1.9', 'rank 8 waiting']))
+        job = TorchTitanTrainingJob(
+            orch=self.mock_orch,
+            variant_config=self.mock_variant_config,
+            run_label='llama3_1_8b-mi355-bs48-mbs6-bf16',
+            distributed_training=True,
+        )
+        self.mock_orch.exec.reset_mock()
+        job.poll_for_training_completion(time_between_iters=0)
+        mock_fail.assert_not_called()
+        self.assertEqual(self.mock_orch.exec.call_count, 2)
+
+    @patch('cvs.lib.training.torchtitan.torchtitan_lib.time.sleep')
+    @patch('cvs.lib.training.torchtitan.torchtitan_lib.fail_test')
+    @patch('cvs.lib.training.torchtitan.torchtitan_lib.detect_rocm_path')
+    def test_poll_completes_on_the_completion_line_when_the_final_step_is_not_logged(
+        self, mock_detect_rocm, mock_fail, _sleep
+    ):
+        """A 5-step run logs only step 1 (log_freq 10) and then "Training completed"."""
+        mock_detect_rocm.return_value = '/opt/rocm'
+        node0 = '\n'.join(
+            ['[rank0]: step:  1  loss: 12.24', '[rank0]: Training completed', '[rank0]: Process group destroyed']
+        )
+        self.mock_orch.exec = MagicMock(side_effect=self._per_node_exec([node0, '[rank8]: Process group destroyed']))
+        job = TorchTitanTrainingJob(
+            orch=self.mock_orch,
+            variant_config=self.mock_variant_config,
+            run_label='llama3_1_8b-mi355-bs48-mbs6-bf16',
+            distributed_training=True,
+        )
+        job.iterations = 5
+        self.mock_orch.exec.reset_mock()
+        job.poll_for_training_completion(time_between_iters=0)
+        mock_fail.assert_not_called()
+        self.assertEqual(self.mock_orch.exec.call_count, 2)
+
+    @patch('cvs.lib.training.torchtitan.torchtitan_lib.time.sleep')
+    @patch('cvs.lib.training.torchtitan.torchtitan_lib.fail_test')
+    @patch('cvs.lib.training.torchtitan.torchtitan_lib.detect_rocm_path')
+    def test_single_node_reads_only_the_first_hosts_log(self, mock_detect_rocm, mock_fail, _sleep):
+        """A single-node run is one node even when the cluster file lists more hosts."""
+        mock_detect_rocm.return_value = '/opt/rocm'
+        self.mock_orch.exec = MagicMock(side_effect=self._per_node_exec(['step: 10 loss: 1.9', 'loss: nan']))
+        job = TorchTitanTrainingJob(
+            orch=self.mock_orch,
+            variant_config=self.mock_variant_config,
+            run_label='llama3_1_8b-mi355-bs48-mbs6-bf16',
+            distributed_training=False,
+        )
+        self.mock_orch.exec.reset_mock()
+        job.poll_for_training_completion(time_between_iters=0)
+        job.scan_for_training_errors()
+        mock_fail.assert_not_called()
+        self.assertEqual(
+            [(call.args[0], tuple(call.kwargs['hosts'])) for call in self.mock_orch.exec.call_args_list],
+            [
+                (f'tail -500 {job.combo_log_dir}/out-node0/training.log', ('host1',)),
+                (f'tail -1000 {job.combo_log_dir}/out-node0/training.log', ('host1',)),
+            ],
+        )
+
+    @patch('cvs.lib.training.torchtitan.torchtitan_lib.fail_test')
+    @patch('cvs.lib.training.torchtitan.torchtitan_lib.detect_rocm_path')
+    def test_error_scan_reads_each_nodes_own_log(self, mock_detect_rocm, mock_fail):
+        mock_detect_rocm.return_value = '/opt/rocm'
+        self.mock_orch.exec = MagicMock(
+            side_effect=self._per_node_exec(['step: 3 loss: 2.1', 'NCCL timeout on rank 8'])
+        )
+        job = TorchTitanTrainingJob(
+            orch=self.mock_orch,
+            variant_config=self.mock_variant_config,
+            run_label='llama3_1_8b-mi355-bs48-mbs6-bf16',
+            distributed_training=True,
+        )
+        self.mock_orch.exec.reset_mock()
+        job.scan_for_training_errors()
+        self.assertEqual(mock_fail.call_count, 1)
+        self.assertTrue(mock_fail.call_args.args[0].endswith(' on host2'), mock_fail.call_args.args[0])
+        for call in self.mock_orch.exec.call_args_list:
+            idx = self.mock_orch.hosts.index(call.kwargs['hosts'][0])
+            self.assertIn(f'/out-node{idx}/training.log', call.args[0])
+
     @patch('cvs.lib.training.torchtitan.torchtitan_lib.detect_rocm_path')
     def test_log_path_consistency_distributed(self, mock_detect_rocm):
         """Test that write and read paths match for distributed training."""
