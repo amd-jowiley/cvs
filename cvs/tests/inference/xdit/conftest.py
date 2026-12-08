@@ -19,6 +19,7 @@ from cvs.tests.inference.xdit._shared import (
     Lifecycle,
     XDIT_TEST_ORDER,
     inference_from_variant,
+    require_hf_token_on_nodes,
     resolve_execution_hosts,
     scoped_cluster_dict,
     suite_spec,
@@ -135,6 +136,12 @@ def orch(cluster_dict, variant_config, xdit_spec, lifecycle):
     log.info("xDiT orchestrator scoped to hosts=%s head=%s", hosts, hosts[0])
     orchestrator = _create_container_orchestrator(scoped_cluster, variant_config)
     bind_runtime_provenance(run_nodes=",".join(hosts))
+    if inference.get("hf_token_file_container"):
+        try:
+            require_hf_token_on_nodes(orchestrator, str(inference.get("hf_token_file") or ""))
+        except BaseException:  # a fail before yield skips the teardown below
+            orchestrator.close()
+            raise
 
     yield orchestrator
 

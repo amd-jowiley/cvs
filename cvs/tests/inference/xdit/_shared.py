@@ -273,6 +273,18 @@ def hf_token_from_variant(variant):
     return _SecretValue(token)
 
 
+def require_hf_token_on_nodes(orch, path):
+    """Fail before any container launches when the token file is missing or empty on a node.
+
+    Docker creates a missing bind source as a root-owned directory, so ``test -s`` alone
+    would pass on the second run; ``test -f`` rejects it."""
+    quoted = shlex.quote(path)
+    out = orch.exec_on_host(f"test -f {quoted} && test -s {quoted}", detailed=True, timeout=30)
+    missing = sorted(host for host, result in out.items() if (result or {}).get("exit_code") != 0)
+    if missing:
+        pytest.fail(f"HF token file missing or empty on {missing}: {path}")
+
+
 def verify_model_stage(orch, variant, spec, lifecycle, request):
     lifecycle.skip_if_failed()
     globals.error_list = []

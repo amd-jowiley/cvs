@@ -193,7 +193,7 @@ The following parameters appear in every packaged xDiT template.
      - Docker name.
    * - ``paths.hf_token_file``
      - ``{home}/.hf_token``
-     - Host token file for gated models. The token is read on the runner and is not passed as ``HF_TOKEN`` on ``docker run``.
+     - Host token file for gated models. It is bind-mounted at ``/run/secrets/hf_token`` only when ``model.remote`` is ``1``, and must then exist on every GPU node; a run from a pre-populated ``models_dir`` never mounts it. The token is read on the runner and is not passed as ``HF_TOKEN`` on ``docker run``.
    * - ``paths.models_dir``
      - ``<changeme> /data/models``
      - Host HF cache or model root, mounted at ``/hf_home``. Replace the ``<changeme>`` placeholder in the samples. Stage the CLIP checkpoint (``hub/models--openai--clip-vit-base-patch32``) and ``inception_v3.pth`` here; the suites do not download them. The how-to lists the commands.

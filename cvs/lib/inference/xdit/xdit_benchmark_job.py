@@ -259,7 +259,7 @@ class PytorchXditBenchmarkJob(ABC):
         volume_dict[host_output_dir] = CONTAINER_OUTPUT_MOUNT
         volume_dict[self.inference_dict["hf_home"]] = "/hf_home"
         token_file = str(self.inference_dict.get("hf_token_file") or "").strip()
-        if token_file:
+        if token_file and self.inference_dict.get("hf_token_file_container"):  # bound for model.remote 1 only
             volume_dict[token_file] = CONTAINER_HF_TOKEN_PATH
         mount_host = self.inference_dict.get("_resolved_model_mount_host")
         if mount_host:

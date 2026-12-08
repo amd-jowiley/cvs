@@ -183,6 +183,13 @@ class TestPytorchXditBenchmarkJob(unittest.TestCase):
         self.assertIn("docker run", plan.docker_cmds[0])
         self.assertIn("torchrun", plan.docker_cmds[0])
 
+    def test_token_file_mounted_only_when_loader_bound_it(self):
+        job = _make_job(["10.0.0.1"])
+        job.inference_dict["hf_token_file"] = FAKE_CRED_FILE
+        self.assertNotIn(FAKE_CRED_FILE, job._build_volume_args("/out"))
+        job.inference_dict["hf_token_file_container"] = "/run/secrets/hf_token"
+        self.assertIn(FAKE_CRED_FILE, job._build_volume_args("/out"))
+
     def test_token_umask_stays_inside_subshell(self):
         job = _make_job(["10.0.0.1"])
         job.inference_dict["hf_token_file"] = FAKE_CRED_FILE

@@ -121,7 +121,9 @@ _CONTAINER_HF_TOKEN_PATH = "/run/secrets/hf_token"
 
 def _bind_hf_token_file(inference, volume_dict, raw=None):
     host_path = str(inference.get("hf_token_file") or "").strip()
-    if not host_path:
+    # Only download_hf_snapshot (model.remote 1) reads the mount. Docker creates a missing bind
+    # source as a root-owned directory, which then blocks every suite that needs the token file.
+    if not host_path or int(inference.get("model_remote") or 0) != 1:
         return
     volume_dict[host_path] = _CONTAINER_HF_TOKEN_PATH
     inference["hf_token_file_container"] = _CONTAINER_HF_TOKEN_PATH

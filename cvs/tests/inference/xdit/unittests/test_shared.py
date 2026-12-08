@@ -31,6 +31,7 @@ from cvs.tests.inference.xdit._shared import (
     inference_from_variant,
     log_topology,
     parse_thresholds_stage,
+    require_hf_token_on_nodes,
     resolve_execution_hosts,
     scoped_cluster_dict,
     suite_spec,
@@ -100,6 +101,31 @@ class TestVariantHelpers(unittest.TestCase):
             inference={"hf_token_file": MISSING_CRED_FILE},
         )
         self.assertEqual(hf_token_from_variant(variant), "")
+
+
+class _TokenOrch:
+    def __init__(self, exit_codes):
+        self.exit_codes = exit_codes
+        self.cmds = []
+
+    def exec_on_host(self, cmd, hosts=None, timeout=None, detailed=False):
+        self.cmds.append(cmd)
+        return {host: {"output": "", "exit_code": code} for host, code in self.exit_codes.items()}
+
+
+class TestRequireHfTokenOnNodes(unittest.TestCase):
+    def test_passes_when_every_node_holds_the_file(self):
+        orch = _TokenOrch({"n1": 0, "n2": 0})
+        require_hf_token_on_nodes(orch, MISSING_CRED_FILE)
+        # test -f: the empty directory docker leaves behind for a missing bind source must not pass
+        self.assertIn(f"test -f {MISSING_CRED_FILE}", orch.cmds[0])
+        self.assertIn(f"test -s {MISSING_CRED_FILE}", orch.cmds[0])
+
+    def test_fails_naming_the_nodes_without_it(self):
+        orch = _TokenOrch({"n1": 0, "n2": 1})
+        with self.assertRaises(pytest.fail.Exception) as ctx:
+            require_hf_token_on_nodes(orch, MISSING_CRED_FILE)
+        self.assertIn("['n2']", str(ctx.exception))
 
 
 class TestSuiteSpec(unittest.TestCase):

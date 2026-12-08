@@ -60,7 +60,9 @@ class TestXditConfigLoader(unittest.TestCase):
         self.assertEqual(variant.inference["output_base_dir_container"], "/outputs")
         container = orchestrator_container_from_variant(variant)
         self.assertIn("/results:/outputs", container["runtime"]["args"]["volumes"])
-        self.assertEqual(variant.inference["hf_token_file_container"], "/run/secrets/hf_token")
+        # a legacy config never downloads, so the token file is not bind-mounted
+        self.assertNotIn("hf_token_file_container", variant.inference)
+        self.assertFalse([m for m in container["runtime"]["args"]["volumes"] if "/run/secrets/hf_token" in m])
         self.assertEqual(container["env"]["CUSTOM"], "1")
 
     def test_loads_unified_wan_config(self):
@@ -118,6 +120,9 @@ class TestXditConfigLoader(unittest.TestCase):
         self.assertEqual(variant.inference["nnodes"], 2)
         self.assertEqual(variant.model.remote, 0)
         self.assertEqual(variant.inference["model_remote"], 0)
+        # model.remote 0 reads nothing from the hub, so the token file is not bind-mounted
+        self.assertNotIn("hf_token_file_container", variant.inference)
+        self.assertNotIn(FAKE_CRED_FILE, variant.inference["container_config"]["volume_dict"])
         self.assertEqual(variant.params.wan22_i2v_a14b["ring_size"], 2)
         self.assertEqual(
             variant.benchmark_params["wan22_i2v_a14b"]["expected_results"],
@@ -167,6 +172,9 @@ class TestXditConfigLoader(unittest.TestCase):
 
         self.assertEqual(variant.model.remote, 1)
         self.assertEqual(variant.inference["model_remote"], 1)
+        # model.remote 1 downloads through the mounted token file
+        self.assertEqual(variant.inference["hf_token_file_container"], "/run/secrets/hf_token")
+        self.assertEqual(variant.inference["container_config"]["volume_dict"][FAKE_CRED_FILE], "/run/secrets/hf_token")
         self.assertEqual(variant.inference["model_repo"], "org/wan")
 
     def test_runtime_args_env_flattens_into_orchestrator_and_inference(self):
