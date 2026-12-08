@@ -13,6 +13,7 @@ import argparse
 import time
 
 from cvs.monitors.base import MonitorPlugin
+from cvs.lib import globals
 from cvs.lib import parallel_ssh_lib
 from cvs.lib import verify_lib
 from cvs.lib import linux_utils
@@ -77,38 +78,38 @@ def general_health_checks(
     try:
         health_dict['gpu_pcie_link'] = verify_lib.verify_gpu_pcie_bus_width(phdl, expected_cards=expected_gpu_count)
     except Exception as e:
-        print(f'ERROR running verify_gpu_pcie_bus_width, due to exception {e}')
+        utils_lib.fail_test(f'ERROR running verify_gpu_pcie_bus_width, due to exception {e}')
     # Check Dmesg for errors
     try:
         health_dict['dmesg_scan'] = verify_lib.full_dmesg_scan(phdl)
     except Exception as e:
-        print(f'ERROR running full_dmesg_scan, due to exception {e}')
+        utils_lib.fail_test(f'ERROR running full_dmesg_scan, due to exception {e}')
     # Check Dmesg for AMD GPU driver errors
     try:
         health_dict['driver_errors'] = verify_lib.verify_driver_errors(phdl)
     except Exception as e:
-        print(f'ERROR running verify_driver_errors, due to exception {e}')
+        utils_lib.fail_test(f'ERROR running verify_driver_errors, due to exception {e}')
     # journlctl scan - bounded to start_time_dict (via --since) when provided,
     # instead of collecting the entire kernel journal since boot.
     try:
         health_dict['journlctl_scan'] = verify_lib.full_journalctl_scan(phdl, start_time_dict=start_time_dict)
     except Exception as e:
-        print(f'ERROR running full_journalctl_scan, due to exception {e}')
+        utils_lib.fail_test(f'ERROR running full_journalctl_scan, due to exception {e}')
     # Check for any link flap evidence
     try:
         health_dict['nic_link_flap'] = verify_lib.verify_nic_link_flap(phdl)
     except Exception as e:
-        print(f'ERROR running verify_nic_link_flap, due to exception {e}')
+        utils_lib.fail_test(f'ERROR running verify_nic_link_flap, due to exception {e}')
     # Check for GPU PCIe errors from amd-smi commands
     try:
         health_dict['gpu_pcie_errors'] = verify_lib.verify_gpu_pcie_errors(phdl)
     except Exception as e:
-        print(f'ERROR running verify_gpu_pcie_errors, due to exception {e}')
+        utils_lib.fail_test(f'ERROR running verify_gpu_pcie_errors, due to exception {e}')
     # Verify PCIe status from Host OS side ..
     try:
         health_dict['host_pcie'] = verify_lib.verify_host_lspci(phdl)
     except Exception as e:
-        print(f'ERROR running verify_host_lspci, due to exception {e}')
+        utils_lib.fail_test(f'ERROR running verify_host_lspci, due to exception {e}')
     return health_dict
 
 
@@ -117,61 +118,61 @@ def build_html_report(phdl, html_file, gen_health_dict, start_time, snapshot_err
     try:
         lshw_dict = linux_utils.get_lshw_network_dict(phdl)
     except Exception as e:
-        print(f'ERROR running get_lshw_network_dict, due to exception {e}')
+        utils_lib.fail_test(f'ERROR running get_lshw_network_dict, due to exception {e}')
     try:
         rdma_nic_dict = linux_utils.get_rdma_nic_dict(phdl)
     except Exception as e:
-        print(f'ERROR running get_rdma_nic_dict, due to exception {e}')
+        utils_lib.fail_test(f'ERROR running get_rdma_nic_dict, due to exception {e}')
 
     try:
         ip_dict = linux_utils.get_ip_addr_dict(phdl)
     except Exception as e:
-        print(f'ERROR running get_ip_addr_dict, due to exception {e}')
+        utils_lib.fail_test(f'ERROR running get_ip_addr_dict, due to exception {e}')
 
     try:
         model_dict = rocm_plib.get_gpu_model_dict(phdl)
     except Exception as e:
-        print(f'ERROR running get_gpu_model_dict, due to exception {e}')
+        utils_lib.fail_test(f'ERROR running get_gpu_model_dict, due to exception {e}')
 
     try:
         fw_dict = rocm_plib.get_gpu_fw_dict(phdl)
     except Exception as e:
-        print(f'ERROR running get_gpu_fw_dict, due to exception {e}')
+        utils_lib.fail_test(f'ERROR running get_gpu_fw_dict, due to exception {e}')
 
     try:
         use_dict = rocm_plib.get_gpu_use_dict(phdl)
     except Exception as e:
-        print(f'ERROR running get_gpu_use_dict, due to exception {e}')
+        utils_lib.fail_test(f'ERROR running get_gpu_use_dict, due to exception {e}')
 
     try:
         mem_dict = rocm_plib.get_gpu_mem_use_dict(phdl)
     except Exception as e:
-        print(f'ERROR running get_gpu_mem_use_dict, due to exception {e}')
+        utils_lib.fail_test(f'ERROR running get_gpu_mem_use_dict, due to exception {e}')
 
     try:
         metrics_dict = rocm_plib.get_gpu_metrics_dict(phdl)
     except Exception as e:
-        print(f'ERROR running get_gpu_mem_metrics_dict, due to exception {e}')
+        utils_lib.fail_test(f'ERROR running get_gpu_mem_metrics_dict, due to exception {e}')
 
     try:
         amd_dict = rocm_plib.get_amd_smi_metric_dict(phdl)
     except Exception as e:
-        print(f'ERROR running get_amd_smi_metric_dict, due to exception {e}')
+        utils_lib.fail_test(f'ERROR running get_amd_smi_metric_dict, due to exception {e}')
 
     try:
         lldp_dict = linux_utils.get_lldp_dict(phdl)
     except Exception as e:
-        print(f'ERROR running get_lldp_dict, due to exception {e}')
+        utils_lib.fail_test(f'ERROR running get_lldp_dict, due to exception {e}')
 
     try:
         rdma_stats_dict = linux_utils.get_rdma_stats_dict(phdl)
     except Exception as e:
-        print(f'ERROR running get_rdma_stats_dict, due to exception {e}')
+        utils_lib.fail_test(f'ERROR running get_rdma_stats_dict, due to exception {e}')
 
     try:
         ethtool_stats_dict = linux_utils.get_nic_ethtool_stats_dict(phdl)
     except Exception as e:
-        print(f'ERROR running get_nic_ethtool_stats_dict, due to exception {e}')
+        utils_lib.fail_test(f'ERROR running get_nic_ethtool_stats_dict, due to exception {e}')
 
     # Html headers
     html_lib.build_html_page_header(html_file)
@@ -180,49 +181,49 @@ def build_html_report(phdl, html_file, gen_health_dict, start_time, snapshot_err
     try:
         html_lib.build_lldp_table(html_file, lldp_dict)
     except Exception as e:
-        print(f'ERROR running build_lldp_table, due to exception {e}')
+        utils_lib.fail_test(f'ERROR running build_lldp_table, due to exception {e}')
 
     # GPU Info tables
     try:
         html_lib.build_html_cluster_product_table(html_file, model_dict, fw_dict)
     except Exception as e:
-        print(f'ERROR running build_html_cluster_product_table, due to exception {e}')
+        utils_lib.fail_test(f'ERROR running build_html_cluster_product_table, due to exception {e}')
 
     try:
         html_lib.build_html_gpu_utilization_table(html_file, use_dict)
     except Exception as e:
-        print(f'ERROR running build_html_gpu_utilization_table, due to exception {e}')
+        utils_lib.fail_test(f'ERROR running build_html_gpu_utilization_table, due to exception {e}')
 
     try:
         html_lib.build_html_mem_utilization_table(html_file, mem_dict, amd_dict)
     except Exception as e:
-        print(f'ERROR running build_html_mem_utilization_table, due to exception {e}')
+        utils_lib.fail_test(f'ERROR running build_html_mem_utilization_table, due to exception {e}')
 
     try:
         html_lib.build_html_pcie_xgmi_metrics_table(html_file, metrics_dict, amd_dict)
     except Exception as e:
-        print(f'ERROR running build_html_pcie_xgmi_metrics_table, due to exception {e}')
+        utils_lib.fail_test(f'ERROR running build_html_pcie_xgmi_metrics_table, due to exception {e}')
 
     try:
         html_lib.build_html_error_table(html_file, metrics_dict, amd_dict)
     except Exception as e:
-        print(f'ERROR running build_html_error_table, due to exception {e}')
+        utils_lib.fail_test(f'ERROR running build_html_error_table, due to exception {e}')
 
     # NIC Info tables
     try:
         html_lib.build_html_nic_table(html_file, rdma_nic_dict, lshw_dict, ip_dict)
     except Exception as e:
-        print(f'ERROR running build_html_nic_table, due to exception {e}')
+        utils_lib.fail_test(f'ERROR running build_html_nic_table, due to exception {e}')
 
     try:
         html_lib.build_rdma_stats_table(html_file, rdma_stats_dict)
     except Exception as e:
-        print(f'ERROR running build_rdma_stats_table, due to exception {e}')
+        utils_lib.fail_test(f'ERROR running build_rdma_stats_table, due to exception {e}')
 
     try:
         html_lib.build_ethtool_stats_table(html_file, ethtool_stats_dict)
     except Exception as e:
-        print(f'ERROR running build_ethtool_stats_table, due to exception {e}')
+        utils_lib.fail_test(f'ERROR running build_ethtool_stats_table, due to exception {e}')
 
     # Historic Info Tables
     try:
@@ -230,28 +231,28 @@ def build_html_report(phdl, html_file, gen_health_dict, start_time, snapshot_err
             html_file, gen_health_dict['dmesg_scan'], 'Dmesg Error Table', 'dmesgerrtable', 'dmesgerrid'
         )
     except Exception as e:
-        print(f'ERROR running build_err_log_table for dmesg, due to exception {e}')
+        utils_lib.fail_test(f'ERROR running build_err_log_table for dmesg, due to exception {e}')
 
     try:
         html_lib.build_err_log_table(
             html_file, gen_health_dict['driver_errors'], 'GPU Driver Error Table', 'gpudrivererrtable', 'gpudrivererrid'
         )
     except Exception as e:
-        print(f'ERROR running build_err_log_table, due to exception {e}')
+        utils_lib.fail_test(f'ERROR running build_err_log_table, due to exception {e}')
 
     try:
         html_lib.build_err_log_table(
             html_file, gen_health_dict['journlctl_scan'], 'Journlctl Error Table', 'journlctlerrtable', 'journlctlerrid'
         )
     except Exception as e:
-        print(f'ERROR running build_err_log_table, due to exception {e}')
+        utils_lib.fail_test(f'ERROR running build_err_log_table, due to exception {e}')
 
     try:
         html_lib.build_err_log_table(
             html_file, gen_health_dict['gpu_pcie_errors'], 'GPU PCIE Errors Table', 'gpupcieerrtable', 'gpupcieerrid'
         )
     except Exception as e:
-        print(f'ERROR running build_err_log_table, due to exception {e}')
+        utils_lib.fail_test(f'ERROR running build_err_log_table, due to exception {e}')
 
     try:
         html_lib.build_err_log_table(
@@ -262,7 +263,7 @@ def build_html_report(phdl, html_file, gen_health_dict, start_time, snapshot_err
             'gpupcielinkid',
         )
     except Exception as e:
-        print(f'ERROR running build_err_log_table, due to exception {e}')
+        utils_lib.fail_test(f'ERROR running build_err_log_table, due to exception {e}')
 
     try:
         html_lib.build_err_log_table(
@@ -273,14 +274,14 @@ def build_html_report(phdl, html_file, gen_health_dict, start_time, snapshot_err
             'hostpcielinkid',
         )
     except Exception as e:
-        print(f'ERROR running build_err_log_table, due to exception {e}')
+        utils_lib.fail_test(f'ERROR running build_err_log_table, due to exception {e}')
 
     try:
         html_lib.build_err_log_table(
             html_file, gen_health_dict['nic_link_flap'], 'NIC Link Flap Logs Table', 'niclinkflaptable', 'niclinkflapid'
         )
     except Exception as e:
-        print(f'ERROR running build_err_log_table, due to exception {e}')
+        utils_lib.fail_test(f'ERROR running build_err_log_table, due to exception {e}')
 
     # Snapshot tables
     # Scan Dmesgs to see any new errors while running the passive health check
@@ -480,7 +481,12 @@ class CheckClusterHealthMonitor(MonitorPlugin):
         return node_list, args.username, args.key_file, args.password
 
     def monitor(self, args):
-        """Execute the cluster health check monitoring."""
+        """Execute the cluster health check monitoring.
+
+        Collection steps that raise are recorded with fail_test; the run exits 1 when any did,
+        so a scripted caller cannot mistake a partial report for a healthy one.
+        """
+        globals.error_list = []
         node_list, username, pkey, password = self._resolve_connection(args)
 
         html_report_file = args.report_file
@@ -529,6 +535,11 @@ class CheckClusterHealthMonitor(MonitorPlugin):
         print('#!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!#')
         print('Completed all iterations, script completed, scan logs for ERROR, WARN')
         print('#!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!#')
+        if globals.error_list:
+            print(
+                f'FAIL - {len(globals.error_list)} collection step(s) failed; the report is incomplete (see FAIL lines above)'
+            )
+            sys.exit(1)
 
 
 # Keep backward compatibility with direct script execution

@@ -14,8 +14,11 @@ import json
 import os
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
+from cvs.lib import globals as cvs_globals
+from cvs.lib import utils_lib
+from cvs.monitors import check_cluster_health
 from cvs.monitors.check_cluster_health import CheckClusterHealthMonitor, load_cluster_file
 from cvs.unittests.support import TMP
 
@@ -255,6 +258,53 @@ class TestResolveConnection(unittest.TestCase):
         # Neither --cluster_file, nor --hosts_file, nor CLUSTER_FILE in env.
         with self.assertRaises(SystemExit):
             self.monitor._resolve_connection(self._ns())
+
+
+class TestCollectionErrorsAreReported(unittest.TestCase):
+    """A collection step that raises must fail the monitor run, not just print and continue."""
+
+    def setUp(self):
+        cvs_globals.error_list = []
+
+    def test_general_health_check_exception_is_recorded(self):
+        verify = MagicMock()
+        verify.verify_gpu_pcie_bus_width.side_effect = RuntimeError('amd-smi not found')
+        with patch.object(check_cluster_health, 'verify_lib', verify):
+            check_cluster_health.general_health_checks(MagicMock(), start_time_dict={}, expected_gpu_count=None)
+        self.assertTrue(
+            any('verify_gpu_pcie_bus_width' in m and 'amd-smi not found' in m for m in cvs_globals.error_list),
+            cvs_globals.error_list,
+        )
+
+    def _run_monitor(self, health_checks):
+        args = argparse.Namespace(
+            report_file=f'{TMP}/r.html', iterations=1, time_between_iters=0, expected_gpu_count=None
+        )
+        monitor = CheckClusterHealthMonitor()
+        with (
+            patch.object(monitor, '_resolve_connection', return_value=(['n1'], 'u', f'{TMP}/k', None)),
+            patch.object(check_cluster_health.parallel_ssh_lib, 'Pssh'),
+            patch.object(check_cluster_health, 'general_health_checks', side_effect=health_checks),
+            patch.object(check_cluster_health.verify_lib, 'create_cluster_metrics_snapshot', return_value={}),
+            patch.object(check_cluster_health.verify_lib, 'compare_cluster_metrics_snapshots', return_value=({}, {})),
+            patch.object(check_cluster_health, 'build_html_report'),
+            patch.object(check_cluster_health.time, 'sleep'),
+        ):
+            return monitor.monitor(args)
+
+    def test_monitor_exits_nonzero_when_a_collection_step_failed(self):
+        def failing(*args, **kwargs):
+            utils_lib.fail_test('ERROR running full_dmesg_scan, due to exception boom')
+            return {}
+
+        with self.assertRaises(SystemExit) as ctx:
+            self._run_monitor(failing)
+        self.assertEqual(ctx.exception.code, 1)
+
+    def test_monitor_returns_cleanly_and_ignores_stale_errors(self):
+        cvs_globals.error_list = ['left over from an earlier run in this process']
+        self.assertIsNone(self._run_monitor(lambda *a, **k: {}))
+        self.assertEqual(cvs_globals.error_list, [])
 
 
 if __name__ == "__main__":

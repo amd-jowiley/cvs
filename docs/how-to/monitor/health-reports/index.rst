@@ -64,6 +64,8 @@ Generate a health report
 
 5. Open ``cluster_report.html`` in a browser.
 
+   The command exits ``1`` when any collection step failed (each is printed as ``FAIL - ERROR running <step>, due to exception ...``); the report is then incomplete. A clean run exits ``0``.
+
 Review the health report
 ========================
 
