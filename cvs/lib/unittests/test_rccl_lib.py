@@ -675,8 +675,11 @@ class TestRcclLib(unittest.TestCase):
                     self.assertEqual(job.verdicts, [])
                 else:
                     job._verify_results([{'size': 1024, 'inPlace': 1, 'busBw': 1.0}], expected)
-                    mock_fail_test.assert_called_once_with(
-                        'No bus bandwidth thresholds for all_reduce_perf in rccl.results.all_reduce_perf'
+                    mock_fail_test.assert_called_once()
+                    self.assertRegex(
+                        mock_fail_test.call_args.args[0],
+                        r'^No bus bandwidth thresholds for all_reduce_perf in rccl\.results\.\w+\.all_reduce_perf-float-\d+ '
+                        r'or rccl\.results\.all_reduce_perf$',
                     )
                     self.assertEqual(
                         [(verdict['check'], verdict['status'], verdict['size']) for verdict in job.verdicts],
@@ -765,6 +768,24 @@ class TestRcclLib(unittest.TestCase):
             job.run_regression()
             self.assertEqual(len(rccl_lib.globals.error_list), 1)
             self.assertIn('rccl.results.all_reduce_perf.bus_bw', rccl_lib.globals.error_list[0])
+
+    @patch('cvs.lib.rccl_lib.fail_test')
+    def test_missing_rank_key_names_the_key_looked_up(self, mock_fail_test):
+        """Pairwise keeps only NIC/scale references, so a missing rank key must name that key, not the flat path."""
+        config = self._guide_config('mi300x_rccl_single_node_config.json')
+        config['cvs_params']['nic_model'] = 'ainic'
+        config['cvs_params']['fabric'] = 'scale_out'
+        config['results'] = {'ainic': {'all_reduce_perf-float-16': {'8589934592': {'bus_bw': '1'}}}}
+        job = self._configured_job(config)
+        self.assertIsNone(job._expected_results(['float']))
+        job._verify_results([{'size': 8589934592, 'inPlace': 1, 'busBw': 50}], None)
+        ranks = job.no_of_global_ranks
+        self.assertNotEqual(ranks, 16)
+        mock_fail_test.assert_called_once_with(
+            f'No bus bandwidth thresholds for all_reduce_perf in rccl.results.ainic.all_reduce_perf-float-{ranks} '
+            'or rccl.results.all_reduce_perf'
+        )
+        self.assertEqual([(v['check'], v['status']) for v in job.verdicts], [('bus_bw', 'fail')])
 
     @patch('cvs.lib.rccl_lib.fail_test')
     def test_requested_bus_bw_without_thresholds_fails(self, mock_fail_test):
@@ -2828,11 +2849,13 @@ class TestRcclLib(unittest.TestCase):
         self.assertEqual(mock_fail_test.call_count, 2)
         fail_messages = [call.args[0] for call in mock_fail_test.call_args_list]
         self.assertIn(
-            'No bus bandwidth thresholds for all_reduce_bias_perf in rccl.results.all_reduce_bias_perf',
+            'No bus bandwidth thresholds for all_reduce_bias_perf in rccl.results.ainic.all_reduce_bias_perf-float-4 '
+            'or rccl.results.all_reduce_bias_perf',
             fail_messages,
         )
         self.assertIn(
-            'No reference message sizes for BW dip check of all_reduce_bias_perf in rccl.results.all_reduce_bias_perf',
+            'No reference message sizes for BW dip check of all_reduce_bias_perf in '
+            'rccl.results.ainic.all_reduce_bias_perf-float-4 or rccl.results.all_reduce_bias_perf',
             fail_messages,
         )
         self.assertEqual(len(job.verdicts), 2)

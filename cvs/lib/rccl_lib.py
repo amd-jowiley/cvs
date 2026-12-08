@@ -64,12 +64,14 @@ class RcclVerifier:
     DEFAULT_BUS_BW_TOLERANCE = 1.0
     DEFAULT_VERIFY_BUS_BW = 'True'
 
-    def __init__(self, test_name, results, expected=None, cvs_params=None, resolver_failed=False):
+    def __init__(self, test_name, results, expected=None, cvs_params=None, resolver_failed=False, expected_path=None):
         self.test_name = test_name
         self.results = results
         self.expected = expected
         self.cvs_params = cvs_params or {}
         self.resolver_failed = resolver_failed
+        # the config path(s) the resolver looked up, so a missing reference names what to add
+        self.expected_path = expected_path or f'rccl.results.{test_name}'
         self.verdicts = []
 
     def _record(self, check, row, passed, message, actual=None, threshold=None, unit=None):
@@ -239,8 +241,7 @@ class RcclVerifier:
                 record_key,
                 None,
                 False,
-                f'No reference message sizes for {label} dip check of {self.test_name} '
-                f'in rccl.results.{self.test_name}',
+                f'No reference message sizes for {label} dip check of {self.test_name} in {self.expected_path}',
             )
             return
         if not self.results:
@@ -284,7 +285,7 @@ class RcclVerifier:
                     'bus_bw',
                     None,
                     False,
-                    f'No bus bandwidth thresholds for {self.test_name} in rccl.results.{self.test_name}',
+                    f'No bus bandwidth thresholds for {self.test_name} in {self.expected_path}',
                 )
         if re.search('True', self.cvs_params.get('verify_bw_dip', 'False'), re.I):
             self.check_bw_dip()
@@ -794,6 +795,7 @@ class RcclJob:
         self.vpc_node_list = vpc_node_list
         self.env_overrides = env_overrides
         self.expected_results = cvs_params.get('results', {}) if expected_results is None else expected_results
+        self.expected_path = None
 
         self.no_of_nodes = int(mpi_params.get('no_of_nodes', 2))
         self.no_of_local_ranks = int(mpi_params.get('no_of_local_ranks', 8))
@@ -1482,6 +1484,9 @@ class RcclJob:
 
         result_key = f'{self.test_name}-{"_".join(data_types)}-{self.no_of_global_ranks}'
         log.info(f'Looking up results with key: {result_key} in nic_type: {nic_type}')
+        self.expected_path = f'rccl.results.{nic_type}.{result_key}'
+        if self.fabric != SCALE_UP:
+            self.expected_path += f' or rccl.results.{self.test_name}'
         nic_results = self.expected_results.get(nic_type, {})
         if isinstance(nic_results, dict) and result_key in nic_results:
             log.info(f'Found expected results: {nic_type}/{result_key}')
@@ -1520,7 +1525,7 @@ class RcclJob:
         return expected or None
 
     def _verify_results(self, results, expected, resolver_failed=False):
-        verifier = RcclVerifier(self.test_name, results, expected, self.cvs_params, resolver_failed)
+        verifier = RcclVerifier(self.test_name, results, expected, self.cvs_params, resolver_failed, self.expected_path)
         verifier.check()
         self.verdicts = verifier.verdicts
 
